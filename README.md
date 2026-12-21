@@ -21,7 +21,7 @@ Lebih dari 99% unit usaha di Indonesia adalah UMKM mikro (*warung kopi, toko rot
 
 ```mermaid
 flowchart LR
-    Owner["Pemilik UMKM<br/>(Teks / Suara id-ID / Upload Struk)"] --> Planner["NiagaAgent Planner<br/>(Gemini 2.5 Flash Function Calling)"]
+    Owner["Pemilik UMKM<br/>(Teks / Suara id-ID / Upload Struk)"] --> Planner["NiagaAgent Planner<br/>(Gemini 3.5 Flash-Lite Function Calling)"]
     Planner --> T1["audit_transactions()<br/>Fraud Risk Score 0-100"]
     Planner --> T2["analyze_stock_and_margin()<br/>Stok Kritis & MDR QRIS 0,7%"]
     Planner --> T3["draft_restock_po()<br/>Draf PO & Pesan WA Supplier"]
@@ -32,7 +32,7 @@ flowchart LR
     DB --> Out["Buku Kas PDF · PO PDF<br/>CSV Excel · Grafik 7/30 Hari"]
 ```
 
-- **Real Function Calling + Offline-Safe Fallback:** Jika `GEMINI_API_KEY` aktif, perencanaan tool dan ringkasan dijalankan oleh **Gemini 2.5 Flash** (`functionDeclarations`), ditambah **Gemini 2.5 Flash Vision** untuk validasi & ekstraksi nominal struk transfer/QRIS. Tanpa API key, sistem tetap berjalan penuh menggunakan *Deterministic Tool-Agent*.
+- **Real Function Calling + Offline-Safe Fallback:** Jika `GEMINI_API_KEY` aktif, perencanaan tool dan ringkasan dijalankan oleh **Gemini 3.5 Flash-Lite** (`functionDeclarations`), ditambah **Gemini 3.5 Flash-Lite Vision** untuk validasi & ekstraksi nominal struk transfer/QRIS. Tanpa API key, sistem tetap berjalan penuh menggunakan *Deterministic Tool-Agent*.
 - **Risk-Tiered HITL Guardrail:** Setiap aksi berisiko (`HOLD_SUSPICIOUS_ORDER`, `APPROVE_RESTOCK_PO`, `FINALIZE_DAILY_LEDGER`) diklasifikasikan (`RAWAN FRAUD` / `PERLU CEK` / `AMAN`) dan tertahan di kolom **Persetujuan Pemilik** sampai pemilik mengklik keputusan.
 
 ---
@@ -54,7 +54,7 @@ flowchart LR
 | Komponen | Teknologi |
 | --- | --- |
 | Backend & API | Python 3.12+, FastAPI, Uvicorn, Pydantic |
-| AI Agent & Vision | Google Gemini 2.5 Flash (Function Calling + Vision OCR) via `httpx` |
+| AI Agent & Vision | Google Gemini 3.5 Flash-Lite (Function Calling + Vision OCR) via `httpx` |
 | Database | SQLite (persisten lokal, zero-setup) |
 | Frontend | Vanilla HTML5, CSS3 (Light/Dark Mode, responsif desktop & HP), JavaScript + SVG Charts |
 | Dokumen & Export | ReportLab (Buku Kas PDF & Supplier PO PDF), CSV UTF-8 |
@@ -117,4 +117,4 @@ docker run -p 8001:8001 -e GEMINI_API_KEY=your_key niaga-agent
 ## 9. Deklarasi Penggunaan AI & Tim Pengembang
 
 - **Pengembang:** Mario Krisna Mahendra (`github.com/Mandra0`) — Telkom University, Informatika.
-- **Transparansi AI:** Proyek ini memanfaatkan Google Gemini 2.5 Flash sebagai mesin *Function Calling* & *Vision OCR* di runtime, serta bantuan asisten coding AI selama proses pengembangan sesuai panduan orisinalitas GDGoC IPB Tech League 2026.
+- **Transparansi AI:** Proyek ini memanfaatkan Google Gemini 3.5 Flash-Lite sebagai mesin *Function Calling* & *Vision OCR* di runtime, serta bantuan asisten coding AI selama proses pengembangan sesuai panduan orisinalitas GDGoC IPB Tech League 2026.

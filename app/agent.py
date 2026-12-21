@@ -94,12 +94,42 @@ def _plan_tasks_deterministic(instruction: str) -> list[dict[str, str]]:
     return steps
 
 
-async def _plan_with_gemini_tools(instruction: str) -> list[str] | None:
-    """Real Gemini 2.5 Flash Function Calling planner."""
+GEMINI_MODEL_CANDIDATES = [
+    os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash",
+]
+
+
+async def _post_gemini(body: dict[str, Any], api_key: str, timeout: float = 12.0) -> tuple[httpx.Response | None, str]:
+    """Call Gemini API across active Flash model candidates, skipping 404/503 automatically."""
+    last_resp = None
+    last_model = GEMINI_MODEL_CANDIDATES[0]
+    seen: set[str] = set()
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for model in GEMINI_MODEL_CANDIDATES:
+            if model in seen:
+                continue
+            seen.add(model)
+            last_model = model
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            try:
+                resp = await client.post(url, json=body)
+                last_resp = resp
+                if resp.status_code == 200:
+                    return resp, model
+                if resp.status_code not in (404, 503):
+                    return resp, model
+            except Exception:
+                continue
+    return last_resp, last_model
+
+
+async def _plan_with_gemini_tools(instruction: str) -> tuple[list[str] | None, str]:
+    """Real Gemini Function Calling planner."""
     api_key = _get_gemini_key()
     if not api_key:
-        return None
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+        return None, ""
     body = {
         "systemInstruction": {
             "parts": [
@@ -116,15 +146,14 @@ async def _plan_with_gemini_tools(instruction: str) -> list[str] | None:
         "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},
     }
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.post(url, json=body)
-        if resp.status_code != 200:
-            return None
+        resp, used_model = await _post_gemini(body, api_key, timeout=10.0)
+        if not resp or resp.status_code != 200:
+            return None, ""
         parts = resp.json()["candidates"][0]["content"].get("parts", [])
         called = [p["functionCall"]["name"] for p in parts if "functionCall" in p]
-        return called or None
+        return (called or None), used_model
     except Exception:
-        return None
+        return None, ""
 
 
 async def _summarize_with_gemini(instruction: str, trace: list[dict[str, Any]]) -> str | None:
@@ -148,11 +177,9 @@ async def _summarize_with_gemini(instruction: str, trace: list[dict[str, Any]]) 
             "Sebutkan angka konkret pesanan aman, transaksi mencurigakan, stok kritis, dan ingatkan untuk cek kolom Persetujuan Pemilik di kanan jika ada kartu baru.\n"
             f"Perintah: {instruction}\nHasil tool: {json.dumps(trace, ensure_ascii=False)}"
         )
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(url, json={"contents": [{"parts": [{"text": prompt}]}]})
-        if resp.status_code != 200:
+        resp, _ = await _post_gemini({"contents": [{"parts": [{"text": prompt}]}]}, api_key, timeout=12.0)
+        if not resp or resp.status_code != 200:
             return None
         return resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
     except Exception:
@@ -174,7 +201,6 @@ async def extract_receipt_with_vision(image_b64: str, mime_type: str, filename: 
             "Fitur Scan Foto Bukti Bayar memerlukan GEMINI_API_KEY di environment atau file .env agar dapat memvalidasi struk & membaca nominal secara akurat."
         )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     prompt = (
         "Analisis gambar ini dengan ketat. Apakah gambar ini benar-benar bukti transfer bank, struk ATM, "
         "mutasi mobile banking, atau bukti pembayaran QRIS/e-wallet (BCA, BRI, Mandiri, BNI, BSI, SeaBank, GoPay, OVO, DANA, ShopeePay, dll.)?\n"
@@ -195,11 +221,9 @@ async def extract_receipt_with_vision(image_b64: str, mime_type: str, filename: 
             }
         ]
     }
-    try:
-        async with httpx.AsyncClient(timeout=18.0) as client:
-            resp = await client.post(url, json=body)
-    except Exception as exc:
-        raise ReceiptValidationError(f"Gagal menghubungi layanan pembaca struk: {exc}") from exc
+    resp, used_model = await _post_gemini(body, api_key, timeout=20.0)
+    if resp is None:
+        raise ReceiptValidationError("Gagal menghubungi layanan pembaca struk. Cek koneksi internet lalu coba lagi.")
 
     if resp.status_code != 200:
         raise ReceiptValidationError(f"Layanan pembaca struk sedang sibuk/limit (HTTP {resp.status_code}). Coba lagi sebentar.")
@@ -236,7 +260,7 @@ async def extract_receipt_with_vision(image_b64: str, mime_type: str, filename: 
 
     display_customer = f"{sender} ({bank})" if sender else f"Pembeli via {bank}"
     return {
-        "source": "Gemini 2.5 Flash Vision",
+        "source": f"{used_model} Vision",
         "customer_name": display_customer,
         "bank_or_wallet": bank,
         "payment_method": method,
@@ -254,10 +278,10 @@ async def run_agent_workflow(instruction: str) -> dict[str, Any]:
         "query_store_data": "Ambil data langsung dari SQLite untuk menjawab pertanyaan pemilik toko.",
     }
 
-    gemini_calls = await _plan_with_gemini_tools(instruction)
+    gemini_calls, used_model = await _plan_with_gemini_tools(instruction)
     if gemini_calls:
         steps = [{"tool": t, "reason": reason_map.get(t, "Eksekusi tool pilihan Gemini Agent.")} for t in gemini_calls if t in reason_map]
-        engine_mode = "Gemini 2.5 Flash (Real Function Calling)"
+        engine_mode = f"{used_model} (Real Function Calling)"
     else:
         steps = _plan_tasks_deterministic(instruction)
         engine_mode = "Local Deterministic Tool-Agent (Offline-Safe)"
