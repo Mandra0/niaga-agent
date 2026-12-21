@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NiagaAgent — Asisten AI Pembukuan &amp; Anti-Fraud UMKM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=16" />
+</head>
+<body>
+  <div class="app-frame">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-wrap">
+          <a class="brand" href="/">
+            <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h16l-1.5 11.5a2 2 0 0 1-2 1.5H7.5a2 2 0 0 1-2-1.5L4 7z" />
+              <path d="M9 7V5a3 3 0 0 1 6 0v2" />
+              <path d="M9.5 13l1.8 1.8 3.5-3.6" />
+            </svg>
+            <span class="brand-name">NiagaAgent</span>
+          </a>
+          <span id="merchant-name" class="merchant-tag">Kopi &amp; Roti Senja</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="toggle-tools-btn" type="button" class="btn-secondary">+ Input / Scan Struk</button>
+          <button id="sim-qris-btn" type="button" class="btn-secondary">Simulasi QRIS Masuk</button>
+          <button id="sim-fraud-btn" type="button" class="btn-secondary btn-danger-outline">Simulasi Fraud Live</button>
+          <button id="theme-btn" type="button" class="btn-secondary">Mode Gelap</button>
+          <a href="/api/ledger/csv" class="btn-secondary" download>CSV Excel</a>
+          <a href="/api/ledger/pdf" class="btn-secondary" download>Buku Kas PDF</a>
+          <button id="reset-btn" type="button" class="btn-secondary">Reset Demo</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section class="command-panel" aria-labelledby="cmd-title">
+        <div class="cmd-head-row">
+          <div>
+            <h1 id="cmd-title">Asisten AI Pembukuan, Stok &amp; Cek Pembayaran UMKM</h1>
+            <p class="cmd-sub">Cukup klik atau ketik perintah. Asisten mengecek bukti bayar, stok, dan skor KUR—keputusan penting tetap menunggu persetujuan kamu.</p>
+          </div>
+          <div class="chip-row">
+            <button type="button" class="chip" data-cmd="Rekap harian: audit transaksi fraud QRIS/transfer, cek stok kritis, siapkan PO restock, dan susun buku kas">Audit Lengkap Harian</button>
+            <button type="button" class="chip" data-cmd="Audit transaksi hari ini dan deteksi bukti transfer atau QRIS yang mencurigakan">Cek Fraud QRIS</button>
+            <button type="button" class="chip" data-cmd="Analisis stok kritis dan buatkan draf PO restock ke supplier">Stok &amp; Draf PO</button>
+            <button type="button" class="chip" data-cmd="Produk apa yang paling untung hari ini?">Tanya: Produk Paling Untung?</button>
+            <button type="button" class="chip" data-cmd="Berapa estimasi pajak UMKM 0,5% dari omzet bulan ini?">Estimasi Pajak 0,5%</button>
+          </div>
+        </div>
+
+        <form id="agent-form" class="agent-form">
+          <label for="instruction-input" class="sr-only">Instruksi untuk NiagaAgent</label>
+          <input
+            id="instruction-input"
+            type="text"
+            placeholder="Ketik atau ucapkan perintah bebas, mis: Cek fraud hari ini, ide promo kopi susu, atau pajak bulan ini..."
+            autocomplete="off"
+            required
+          />
+          <button id="voice-btn" type="button" class="btn-mic" title="Perintah Suara (Bahasa Indonesia)" aria-label="Perintah Suara">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" x2="12" y1="19" y2="22" />
+            </svg>
+          </button>
+          <button id="run-btn" type="submit" class="btn-primary">Jalankan Asisten</button>
+        </form>
+
+        <!-- Collapsible Tools Drawer: Manual Order, Receipt Scan, CSV Import, Webhook -->
+        <div id="tools-drawer" class="tools-drawer" hidden>
+          <div class="drawer-grid">
+            <form id="manual-order-form" class="mini-card">
+              <h3>Tambah Pesanan Manual</h3>
+              <div class="mini-row">
+                <input id="mo-name" type="text" placeholder="Nama pembeli" required />
+                <select id="mo-channel" aria-label="Tipe pesanan">
+                  <option value="Beli di Tempat">Beli di Tempat</option>
+                  <option value="Online (WhatsApp)">Online (WhatsApp)</option>
+                </select>
+              </div>
+              <div id="mo-items-list" style="display:flex;flex-direction:column;gap:6px"></div>
+              <button id="mo-add-item-btn" type="button" class="btn-ghost" style="align-self:flex-start">+ Tambah Barang</button>
+              <div class="mini-row">
+                <select id="mo-method">
+                  <option value="QRIS">QRIS</option>
+                  <option value="Transfer">Transfer</option>
+                </select>
+                <input id="mo-amount" type="number" min="1000" step="1000" placeholder="Total (Rp)" required />
+              </div>
+              <button type="submit" class="btn-secondary full-w">Simpan &amp; Audit Otomatis</button>
+            </form>
+
+            <form id="receipt-form" class="mini-card">
+              <h3>Scan Foto Bukti Bayar</h3>
+              <p class="mini-hint">Upload screenshot transfer/QRIS — sistem validasi keaslian struk, baca nominal &amp; asal bank, lalu cocokkan ke mutasi.</p>
+              <div class="mini-row">
+                <select id="rc-sku" aria-label="Barang yang dibeli">
+                  <option value="KSA-01">Kopi Susu Gula Aren</option>
+                  <option value="MTC-02">Matcha Oat Latte</option>
+                  <option value="RST-03">Roti Srikaya Panggang</option>
+                  <option value="CRS-04">Butter Croissant</option>
+                </select>
+                <input id="rc-qty" type="number" min="1" value="1" style="max-width:68px" required />
+              </div>
+              <input id="receipt-file" type="file" accept="image/*" required />
+              <button id="receipt-btn" type="submit" class="btn-secondary full-w">Scan &amp; Verifikasi Struk</button>
+            </form>
+
+            <form id="csv-form" class="mini-card">
+              <h3>Import CSV &amp; Webhook Alert</h3>
+              <p class="mini-hint">Unggah file CSV rekap penjualan harian/kemarin dari Excel atau kasir untuk langsung dicek sekaligus.</p>
+              <input id="csv-file" type="file" accept=".csv,text/csv" />
+              <button type="submit" class="btn-secondary full-w">Import CSV Pesanan</button>
+              <div class="mini-row" style="margin-top:6px">
+                <input id="webhook-input" type="url" placeholder="Webhook URL (Discord/Slack, opsional)" />
+                <button id="webhook-save-btn" type="button" class="btn-secondary">Simpan</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div id="toast" class="toast" role="status" hidden></div>
+      </section>
+
+      <!-- Compact KPI & KUR Credit Readiness Strip -->
+      <section class="kpi-strip" aria-label="Ringkasan Kesehatan Usaha">
+        <div class="kpi-box kpi-teal">
+          <div class="kpi-top">
+            <span class="kpi-label">Saldo Kas Usaha</span>
+            <span class="kpi-icon-badge badge-teal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+            </span>
+          </div>
+          <strong id="kpi-cash" class="kpi-val num">Rp0</strong>
+          <span id="kpi-runway" class="kpi-sub">Aman — hari operasional</span>
+        </div>
+        <div class="kpi-box kpi-amber">
+          <div class="kpi-top">
+            <span class="kpi-label">Simulasi Kas Pasca-PO</span>
+            <span class="kpi-icon-badge badge-amber">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            </span>
+          </div>
+          <strong id="kpi-cash-po" class="kpi-val num">Rp0</strong>
+          <span id="kpi-runway-po" class="kpi-sub">Estimasi setelah belanja stok</span>
+        </div>
+        <div class="kpi-box kpi-kur">
+          <div class="kpi-top">
+            <span class="kpi-label">Skor Kesiapan Kredit / KUR</span>
+            <span class="kpi-icon-badge badge-teal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 6 6 .9-4.5 4.3 1.1 6.3L12 16.5 6.4 19.5l1.1-6.3L3 8.9 9 8z"/></svg>
+            </span>
+          </div>
+          <strong id="kpi-kur" class="kpi-val num">0 / 100</strong>
+          <div class="kur-meter"><div id="kur-bar" class="kur-bar-fill" style="width:0%"></div></div>
+          <span id="kpi-kur-tier" class="kpi-sub">Rekam jejak pembukuan UMKM</span>
+        </div>
+        <div class="kpi-box kpi-danger">
+          <div class="kpi-top">
+            <span class="kpi-label">Potensi Kerugian Dicegah</span>
+            <span class="kpi-icon-badge badge-danger">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M12 8v4m0 4h.01"/></svg>
+            </span>
+          </div>
+          <strong id="kpi-fraud" class="kpi-val num" style="color:var(--danger)">Rp0</strong>
+          <span class="kpi-sub">Order bermasalah resmi ditahan</span>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <section class="main-col">
+          <div id="summary-panel" class="panel summary-panel" hidden>
+            <div class="panel-head">
+              <h2>Ringkasan Asisten Hari Ini</h2>
+              <button id="toggle-tech-btn" type="button" class="btn-ghost">Lihat Log Teknis Agen (untuk Juri)</button>
+            </div>
+            <p id="agent-summary" class="agent-summary-large"></p>
+            <div id="tech-trace-box" class="tech-trace-box" hidden>
+              <div class="tech-meta">
+                <span>Engine: <strong id="engine-badge">—</strong></span>
+              </div>
+              <div id="trace-steps" class="trace-steps"></div>
+            </div>
+          </div>
+
+          <div class="panel data-panel">
+            <div class="tabs-bar" role="tablist">
+              <button type="button" class="tab-btn active" data-tab="orders">Pesanan &amp; Cek Bayar (<span id="cnt-orders">0</span>)</button>
+              <button type="button" class="tab-btn" data-tab="analytics">Laporan &amp; Grafik</button>
+              <button type="button" class="tab-btn" data-tab="products">Stok &amp; Untung (<span id="cnt-products">0</span>)</button>
+              <button type="button" class="tab-btn" data-tab="ledgers">Buku Kas Resmi (<span id="cnt-ledgers">0</span>)</button>
+              <button type="button" class="tab-btn" data-tab="logs">Catatan Aktivitas (<span id="cnt-logs">0</span>)</button>
+            </div>
+            <div id="tab-context" class="tab-context"></div>
+            <div id="tab-content" class="tab-content"></div>
+          </div>
+        </section>
+
+        <aside class="gate-col" aria-labelledby="gate-heading">
+          <div class="panel gate-panel">
+            <div class="panel-head">
+              <h2 id="gate-heading">Persetujuan Pemilik (Approval Gate)</h2>
+              <span id="pending-badge" class="pending-badge">0 menunggu</span>
+            </div>
+            <p class="gate-desc">Klik kartu untuk melihat Fraud Score, bukti mutasi bank, atau daftar belanja sebelum kamu setujui.</p>
+            <div id="approval-list" class="approval-list"></div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/app.js?v=16"></script>
+</body>
+</html>
