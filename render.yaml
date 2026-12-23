@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: niaga-agent
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/overview
+    envVars:
+      - key: NIAGA_DB_PATH
+        value: /tmp/niaga_agent.db
+      - key: GEMINI_API_KEY
+        sync: false
