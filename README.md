@@ -1,7 +1,8 @@
 # NiagaAgent — Agentic AI Operations, Bookkeeping & Anti-Fraud Co-Pilot for Indonesian MSMEs
 
 > **GDGoC IPB Tech League 2026 — Software Development Track**  
-> **Tema:** *Agentic Era: Human-AI Collaboration in the Digital Economy*
+> **Tema:** *Agentic Era: Human-AI Collaboration in the Digital Economy*  
+> **Live Demo (Tanpa Login):** https://niaga-agent.onrender.com
 
 ---
 

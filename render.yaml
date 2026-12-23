@@ -2,6 +2,7 @@ services:
   - type: web
     name: niaga-agent
     runtime: docker
+    region: singapore
     plan: free
     healthCheckPath: /api/overview
     envVars:
