@@ -1305,6 +1305,8 @@ if (voiceBtn) {
   let audioChunks = [];
   let recTimerId = null;
   let recSeconds = 0;
+  let liveTranscribeBusy = false;
+  let voiceSessionSeq = 0;
   let baseInputBeforeVoice = "";
   let finalVoiceBuffer = "";
 
@@ -1388,6 +1390,10 @@ if (voiceBtn) {
         ? "audio/ogg;codecs=opus"
         : "";
     mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+    voiceSessionSeq += 1;
+    const mySession = voiceSessionSeq;
+    baseInputBeforeVoice = input.value.trim();
+    liveTranscribeBusy = false;
     voiceActive = true;
     recSeconds = 0;
     voiceBtn.classList.add("listening");
@@ -1396,21 +1402,60 @@ if (voiceBtn) {
 
     showToast(
       currentLang === "en"
-        ? "Recording voice (00:00)... Speak now, then click the red square button to stop."
-        : "Merekam suara (00:00)... Silakan bicara, lalu klik tombol merah untuk berhenti."
+        ? "Recording live (00:00)... Text updates in the command box every ~2.5s. Click red button to stop."
+        : "Merekam live (00:00)... Teks langsung muncul di kolom perintah tiap ~2,5 dtk. Klik tombol merah untuk stop."
     );
     recTimerId = setInterval(() => {
       recSeconds += 1;
       showToast(
         currentLang === "en"
-          ? `Recording voice (${fmtClock(recSeconds)})... Click red button to stop & preview text.`
-          : `Merekam suara (${fmtClock(recSeconds)})... Klik tombol merah untuk berhenti & lihat teks.`
+          ? `Recording live (${fmtClock(recSeconds)})... Click red button to stop & edit.`
+          : `Merekam live (${fmtClock(recSeconds)})... Klik tombol merah untuk berhenti & koreksi.`
       );
       if (recSeconds >= 25) stopVoiceImmediately();
     }, 1000);
 
-    mediaRecorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+    async function transcribeBlob(blob, actualMime, isFinal) {
+      if (blob.size < 400) return false;
+      const b64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      const cleanMime = (actualMime || "audio/webm").split(";")[0] || "audio/webm";
+      const res = await fetch("/api/voice/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio_base64: b64, mime_type: cleanMime, lang: currentLang }),
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      const txt = (data.transcript || "").trim();
+      if (!txt) return false;
+      if (mySession !== voiceSessionSeq) return false;
+      if (!isFinal && !voiceActive) return false;
+      input.value = [baseInputBeforeVoice, txt].filter(Boolean).join(" ");
+      return true;
+    }
+
+    mediaRecorder.ondataavailable = async (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        audioChunks.push(ev.data);
+        // Live preview into command box while still recording (non-overlapping)
+        if (voiceActive && !liveTranscribeBusy && audioChunks.length >= 1) {
+          liveTranscribeBusy = true;
+          try {
+            const actualMime = mediaRecorder?.mimeType || "audio/webm";
+            const snapBlob = new Blob(audioChunks, { type: actualMime });
+            await transcribeBlob(snapBlob, actualMime, false);
+          } catch {
+            // ignore transient live chunk error; final pass on stop will capture full audio
+          } finally {
+            liveTranscribeBusy = false;
+          }
+        }
+      }
     };
 
     mediaRecorder.onstop = async () => {
@@ -1426,43 +1471,26 @@ if (voiceBtn) {
         return;
       }
 
-      showToast(currentLang === "en" ? "Transcribing voice into command box..." : "Mengubah suara menjadi teks di kolom perintah...");
+      showToast(currentLang === "en" ? "Finalizing voice text in command box..." : "Menyelesaikan teks suara di kolom perintah...");
       try {
-        const b64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-          reader.onerror = reject;
-          reader.readAsDataURL(blob);
-        });
-        const cleanMime = actualMime.split(";")[0] || "audio/webm";
-        const res = await fetch("/api/voice/transcribe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ audio_base64: b64, mime_type: cleanMime, lang: currentLang }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          showToast(data.detail || "Gagal mengubah suara menjadi teks.");
-          return;
-        }
-        const txt = (data.transcript || "").trim();
-        if (!txt) {
+        const ok = await transcribeBlob(blob, actualMime, true);
+        if (!ok && !input.value.trim()) {
           showToast(currentLang === "en" ? "No clear speech detected. Please try again." : "Suara tidak terdengar jelas. Coba ulangi lebih dekat ke mic.");
           return;
         }
-        input.value = txt;
         input.focus();
         showToast(
           currentLang === "en"
             ? "Voice preview ready! Edit if needed, then click Run Assistant."
-            : "Teks suara masuk di kolom! Silakan cek/koreksi lalu klik Jalankan Asisten."
+            : "Teks suara siap di kolom! Cek/koreksi dulu lalu klik Jalankan Asisten."
         );
       } catch {
         showToast("Gagal menghubungi layanan transkripsi suara.");
       }
     };
 
-    mediaRecorder.start();
+    // Emit audio chunks every 2.5s for live preview inside command box (even on Firefox!)
+    mediaRecorder.start(2500);
   }
 
   function startSpeechApiVoice() {
