@@ -141,49 +141,52 @@ function ut(key) {
   return (UI_TEXT[currentLang] && UI_TEXT[currentLang][key]) || UI_TEXT.id[key] || key;
 }
 
+let activeTtsAudio = null;
+let lastTtsKey = "";
+let lastTtsUrl = "";
+
 function stopSpeaking() {
+  if (activeTtsAudio) {
+    try {
+      activeTtsAudio.pause();
+      activeTtsAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeTtsAudio = null;
+  }
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
   if (speakBtn) {
+    speakBtn.disabled = false;
     speakBtn.classList.remove("speaking");
     speakBtn.textContent = ut("speakLabel");
   }
 }
 
-function pickGentleVoice(langPrefix) {
-  if (!("speechSynthesis" in window)) return null;
-  const voices = window.speechSynthesis.getVoices() || [];
-  const matching = voices.filter((v) => (v.lang || "").toLowerCase().startsWith(langPrefix));
-  if (!matching.length) return null;
-  const preferredKeywords = ["gadis", "google bahasa", "natural", "samantha", "zira", "aria", "jenny", "female", "damayanti"];
-  for (const kw of preferredKeywords) {
-    const found = matching.find((v) => v.name.toLowerCase().includes(kw));
-    if (found) return found;
-  }
-  return matching[0];
+function detectTextLangClient(text) {
+  const low = ` ${String(text || "").toLowerCase()} `;
+  const idHits = [" hari ini ", " pesanan ", " untung ", " stok ", " pembeli ", " uang ", " rekening ", " sudah ", " tidak ", " toko ", " gudang ", " pajak ", " omzet ", " yang "].filter((w) => low.includes(w)).length;
+  const enHits = [" today", " verified ", " orders ", " profit ", " stock ", " suspicious ", " revenue ", " please ", " approve", " warehouse ", " the ", " and ", " with "].filter((w) => low.includes(w)).length;
+  if (idHits > enHits) return "id";
+  if (enHits > idHits) return "en";
+  return currentLang;
 }
 
-function speakText(text) {
+function speakBrowserFallback(clean, detectedLang) {
   if (!("speechSynthesis" in window)) {
-    showToast(currentLang === "en" ? "Browser does not support text-to-speech." : "Browser ini belum mendukung suara baca (TTS).");
-    return;
-  }
-  if (window.speechSynthesis.speaking) {
     stopSpeaking();
+    showToast(detectedLang === "en" ? "Text-to-speech unavailable." : "Suara baca tidak tersedia.");
     return;
   }
-  const clean = String(text || "").replace(/\s+/g, " ").trim();
-  if (!clean) return;
   const utter = new SpeechSynthesisUtterance(clean);
-  const langCode = currentLang === "en" ? "en-US" : "id-ID";
-  utter.lang = langCode;
-  utter.rate = 0.94;
-  utter.pitch = 1.02;
-  const v = pickGentleVoice(currentLang === "en" ? "en" : "id");
-  if (v) utter.voice = v;
+  utter.lang = detectedLang === "en" ? "en-US" : "id-ID";
+  utter.rate = 0.92;
+  utter.pitch = 1.0;
   utter.onstart = () => {
     if (speakBtn) {
+      speakBtn.disabled = false;
       speakBtn.classList.add("speaking");
       speakBtn.textContent = ut("speakStop");
     }
@@ -191,6 +194,57 @@ function speakText(text) {
   utter.onend = () => stopSpeaking();
   utter.onerror = () => stopSpeaking();
   window.speechSynthesis.speak(utter);
+}
+
+async function speakText(text) {
+  if (activeTtsAudio || ("speechSynthesis" in window && window.speechSynthesis.speaking)) {
+    stopSpeaking();
+    return;
+  }
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return;
+
+  const detectedLang = detectTextLangClient(clean);
+  const cacheKey = `${detectedLang}::${clean}`;
+
+  if (speakBtn) {
+    speakBtn.disabled = true;
+    speakBtn.textContent = detectedLang === "en" ? "⏳ Loading voice..." : "⏳ Menyiapkan suara...";
+  }
+
+  try {
+    let audioUrl = "";
+    if (cacheKey === lastTtsKey && lastTtsUrl) {
+      audioUrl = lastTtsUrl;
+    } else {
+      const res = await fetch("/api/voice/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean, lang: detectedLang }),
+      });
+      if (!res.ok) throw new Error("neural_tts_failed");
+      const blob = await res.blob();
+      if (lastTtsUrl) URL.revokeObjectURL(lastTtsUrl);
+      lastTtsKey = cacheKey;
+      lastTtsUrl = URL.createObjectURL(blob);
+      audioUrl = lastTtsUrl;
+    }
+
+    const audio = new Audio(audioUrl);
+    activeTtsAudio = audio;
+    audio.onplay = () => {
+      if (speakBtn) {
+        speakBtn.disabled = false;
+        speakBtn.classList.add("speaking");
+        speakBtn.textContent = ut("speakStop");
+      }
+    };
+    audio.onended = () => stopSpeaking();
+    audio.onerror = () => stopSpeaking();
+    await audio.play();
+  } catch {
+    speakBrowserFallback(clean, detectedLang);
+  }
 }
 
 function fmtClock(sec) {

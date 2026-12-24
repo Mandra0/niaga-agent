@@ -74,6 +74,11 @@ class VoiceTranscribeRequest(BaseModel):
     lang: str = Field(default="id", pattern="^(id|en)$")
 
 
+class VoiceSpeakRequest(BaseModel):
+    text: str = Field(..., min_length=2, max_length=1500)
+    lang: str = Field(default="id", pattern="^(id|en)$")
+
+
 class ApprovalDecisionRequest(BaseModel):
     decision: str = Field(..., pattern="^(approved|rejected)$")
     note: str = Field(default="", max_length=200)
@@ -278,6 +283,63 @@ async def voice_transcribe(req: VoiceTranscribeRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"transcript": transcript}
+
+
+def _detect_speech_lang(text: str, fallback: str = "id") -> str:
+    low = f" {text.lower()} "
+    id_markers = (" hari ini ", " pesanan ", " untung ", " stok ", " pembeli ", " uang ", " rekening ", " sudah ", " tidak ", " toko ", " gudang ", " pajak ", " omzet ", " kak", " bapak", " ibu", " rupiah", " yang ")
+    en_markers = (" today", " verified ", " orders ", " profit ", " stock ", " suspicious ", " revenue ", " please ", " approve", " warehouse ", " cashbook", " estimate", " the ", " and ", " with ")
+    id_hits = sum(1 for m in id_markers if m in low)
+    en_hits = sum(1 for m in en_markers if m in low)
+    if id_hits > en_hits:
+        return "id"
+    if en_hits > id_hits:
+        return "en"
+    return "en" if fallback == "en" else "id"
+
+
+def _clean_text_for_tts(text: str, lang: str) -> str:
+    import re
+
+    s = re.sub(r"[*_`#]+", "", text).strip()
+    if lang == "id":
+        s = re.sub(r"\bRp\.?\s*([\d.,]+)", r"\1 rupiah", s)
+    else:
+        s = re.sub(r"\bRp\.?\s*([\d.,]+)", r"\1 rupiah", s)
+    return re.sub(r"\s+", " ", s)
+
+
+@app.post("/api/voice/speak")
+async def voice_speak(req: VoiceSpeakRequest):
+    """Generate warm, natural neural speech (id-ID-GadisNeural / en-US-AvaMultilingualNeural) via Edge-TTS."""
+    try:
+        import edge_tts
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="edge-tts not installed") from exc
+
+    detected_lang = _detect_speech_lang(req.text, req.lang)
+    clean_text = _clean_text_for_tts(req.text, detected_lang)
+    voice = "en-US-AvaMultilingualNeural" if detected_lang == "en" else "id-ID-GadisNeural"
+    rate = "-6%"
+    pitch = "-1Hz"
+
+    try:
+        comm = edge_tts.Communicate(clean_text, voice, rate=rate, pitch=pitch)
+        chunks = []
+        async for ch in comm.stream():
+            if ch["type"] == "audio":
+                chunks.append(ch["data"])
+        audio_bytes = b"".join(chunks)
+        if not audio_bytes:
+            raise RuntimeError("Empty audio output")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"TTS neural gagal: {exc}") from exc
+
+    return Response(
+        content=audio_bytes,
+        media_type="audio/mpeg",
+        headers={"X-Niaga-TTS-Lang": detected_lang, "X-Niaga-TTS-Voice": voice},
+    )
 
 
 @app.post("/api/demo/simulate-fraud")
