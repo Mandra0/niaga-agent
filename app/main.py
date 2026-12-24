@@ -9,7 +9,7 @@ import random
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -309,6 +309,57 @@ def _clean_text_for_tts(text: str, lang: str) -> str:
     return re.sub(r"\s+", " ", s)
 
 
+_TTS_CACHE: dict[str, bytes] = {}
+
+
+def _build_tts_params(text: str, lang: str) -> tuple[str, str, str, str]:
+    detected_lang = _detect_speech_lang(text, lang)
+    clean_text = _clean_text_for_tts(text, detected_lang)
+    voice = "en-US-AvaMultilingualNeural" if detected_lang == "en" else "id-ID-GadisNeural"
+    # Lively, natural pace for Indonesian (+8%) and smooth natural pace for English (+2%)
+    rate = "+2%" if detected_lang == "en" else "+8%"
+    return detected_lang, clean_text, voice, rate
+
+
+@app.get("/api/voice/speak")
+async def voice_speak_stream(text: str, lang: str = "id"):
+    """Stream warm neural MP3 audio immediately as chunks arrive (low time-to-first-byte)."""
+    if not text or len(text.strip()) < 2:
+        raise HTTPException(status_code=400, detail="Text required")
+    try:
+        import edge_tts
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="edge-tts not installed") from exc
+
+    detected_lang, clean_text, voice, rate = _build_tts_params(text[:1500], lang)
+    cache_key = f"{voice}|{rate}|{clean_text}"
+    if cache_key in _TTS_CACHE:
+        return Response(
+            content=_TTS_CACHE[cache_key],
+            media_type="audio/mpeg",
+            headers={"X-Niaga-TTS-Lang": detected_lang, "X-Niaga-TTS-Voice": voice, "Cache-Control": "public, max-age=3600"},
+        )
+
+    async def audio_gen():
+        collected = bytearray()
+        comm = edge_tts.Communicate(clean_text, voice, rate=rate, pitch="+0Hz")
+        async for ch in comm.stream():
+            if ch["type"] == "audio":
+                data = ch["data"]
+                collected.extend(data)
+                yield data
+        if collected:
+            if len(_TTS_CACHE) >= 32:
+                _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
+            _TTS_CACHE[cache_key] = bytes(collected)
+
+    return StreamingResponse(
+        audio_gen(),
+        media_type="audio/mpeg",
+        headers={"X-Niaga-TTS-Lang": detected_lang, "X-Niaga-TTS-Voice": voice},
+    )
+
+
 @app.post("/api/voice/speak")
 async def voice_speak(req: VoiceSpeakRequest):
     """Generate warm, natural neural speech (id-ID-GadisNeural / en-US-AvaMultilingualNeural) via Edge-TTS."""
@@ -317,14 +368,17 @@ async def voice_speak(req: VoiceSpeakRequest):
     except ImportError as exc:
         raise HTTPException(status_code=503, detail="edge-tts not installed") from exc
 
-    detected_lang = _detect_speech_lang(req.text, req.lang)
-    clean_text = _clean_text_for_tts(req.text, detected_lang)
-    voice = "en-US-AvaMultilingualNeural" if detected_lang == "en" else "id-ID-GadisNeural"
-    rate = "-6%"
-    pitch = "-1Hz"
+    detected_lang, clean_text, voice, rate = _build_tts_params(req.text, req.lang)
+    cache_key = f"{voice}|{rate}|{clean_text}"
+    if cache_key in _TTS_CACHE:
+        return Response(
+            content=_TTS_CACHE[cache_key],
+            media_type="audio/mpeg",
+            headers={"X-Niaga-TTS-Lang": detected_lang, "X-Niaga-TTS-Voice": voice},
+        )
 
     try:
-        comm = edge_tts.Communicate(clean_text, voice, rate=rate, pitch=pitch)
+        comm = edge_tts.Communicate(clean_text, voice, rate=rate, pitch="+0Hz")
         chunks = []
         async for ch in comm.stream():
             if ch["type"] == "audio":
@@ -332,6 +386,9 @@ async def voice_speak(req: VoiceSpeakRequest):
         audio_bytes = b"".join(chunks)
         if not audio_bytes:
             raise RuntimeError("Empty audio output")
+        if len(_TTS_CACHE) >= 32:
+            _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
+        _TTS_CACHE[cache_key] = audio_bytes
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"TTS neural gagal: {exc}") from exc
 

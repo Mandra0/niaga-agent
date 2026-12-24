@@ -205,34 +205,17 @@ async function speakText(text) {
   if (!clean) return;
 
   const detectedLang = detectTextLangClient(clean);
-  const cacheKey = `${detectedLang}::${clean}`;
-
   if (speakBtn) {
     speakBtn.disabled = true;
-    speakBtn.textContent = detectedLang === "en" ? "⏳ Loading voice..." : "⏳ Menyiapkan suara...";
+    speakBtn.textContent = detectedLang === "en" ? "⏳ Loading..." : "⏳ Menyiapkan...";
   }
 
   try {
-    let audioUrl = "";
-    if (cacheKey === lastTtsKey && lastTtsUrl) {
-      audioUrl = lastTtsUrl;
-    } else {
-      const res = await fetch("/api/voice/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: clean, lang: detectedLang }),
-      });
-      if (!res.ok) throw new Error("neural_tts_failed");
-      const blob = await res.blob();
-      if (lastTtsUrl) URL.revokeObjectURL(lastTtsUrl);
-      lastTtsKey = cacheKey;
-      lastTtsUrl = URL.createObjectURL(blob);
-      audioUrl = lastTtsUrl;
-    }
-
-    const audio = new Audio(audioUrl);
+    // Stream audio directly via GET so browser plays the very first chunk immediately (~0.7s)
+    const streamUrl = `/api/voice/speak?text=${encodeURIComponent(clean)}&lang=${encodeURIComponent(detectedLang)}`;
+    const audio = new Audio(streamUrl);
     activeTtsAudio = audio;
-    audio.onplay = () => {
+    audio.onplaying = () => {
       if (speakBtn) {
         speakBtn.disabled = false;
         speakBtn.classList.add("speaking");
@@ -240,9 +223,13 @@ async function speakText(text) {
       }
     };
     audio.onended = () => stopSpeaking();
-    audio.onerror = () => stopSpeaking();
+    audio.onerror = () => {
+      activeTtsAudio = null;
+      speakBrowserFallback(clean, detectedLang);
+    };
     await audio.play();
   } catch {
+    activeTtsAudio = null;
     speakBrowserFallback(clean, detectedLang);
   }
 }

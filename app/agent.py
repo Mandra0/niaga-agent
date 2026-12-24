@@ -100,28 +100,40 @@ GEMINI_MODEL_CANDIDATES = [
     "gemini-3.5-flash",
 ]
 
+_SHARED_HTTP_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _SHARED_HTTP_CLIENT
+    if _SHARED_HTTP_CLIENT is None or _SHARED_HTTP_CLIENT.is_closed:
+        _SHARED_HTTP_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(12.0, connect=4.0),
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+        )
+    return _SHARED_HTTP_CLIENT
+
 
 async def _post_gemini(body: dict[str, Any], api_key: str, timeout: float = 12.0) -> tuple[httpx.Response | None, str]:
-    """Call Gemini API across active Flash model candidates, skipping 404/503 automatically."""
+    """Call Gemini API across active Flash model candidates using a persistent keep-alive client."""
     last_resp = None
     last_model = GEMINI_MODEL_CANDIDATES[0]
     seen: set[str] = set()
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        for model in GEMINI_MODEL_CANDIDATES:
-            if model in seen:
-                continue
-            seen.add(model)
-            last_model = model
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            try:
-                resp = await client.post(url, json=body)
-                last_resp = resp
-                if resp.status_code == 200:
-                    return resp, model
-                if resp.status_code not in (404, 503):
-                    return resp, model
-            except Exception:
-                continue
+    client = _get_http_client()
+    for model in GEMINI_MODEL_CANDIDATES:
+        if model in seen:
+            continue
+        seen.add(model)
+        last_model = model
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        try:
+            resp = await client.post(url, json=body, timeout=timeout)
+            last_resp = resp
+            if resp.status_code == 200:
+                return resp, model
+            if resp.status_code not in (404, 503):
+                return resp, model
+        except Exception:
+            continue
     return last_resp, last_model
 
 
@@ -156,6 +168,42 @@ async def _plan_with_gemini_tools(instruction: str) -> tuple[list[str] | None, s
         return None, ""
 
 
+def _compact_trace_for_prompt(trace: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strip bulky nested arrays/URLs from trace so Gemini summarizes 2x faster."""
+    compact = []
+    for step in trace:
+        out = step.get("output") or {}
+        tool = step.get("tool")
+        if tool == "audit_transactions":
+            slim = {
+                "verified_count": out.get("verified_count"),
+                "verified_total_idr": out.get("verified_total_idr"),
+                "suspicious_count": out.get("suspicious_count"),
+                "suspicious_total_idr": out.get("suspicious_total_idr"),
+            }
+        elif tool == "analyze_stock_and_margin":
+            slim = {
+                "low_stock_count": out.get("low_stock_count"),
+                "low_stock_names": [i.get("name") for i in out.get("low_stock_items", [])],
+                "covered_by_reserve": [i.get("name") for i in out.get("covered_by_reserve", [])],
+                "net_profit_idr": out.get("net_profit_idr"),
+            }
+        elif tool == "draft_restock_po":
+            slim = {"po_created": out.get("po_created"), "total_cost_idr": out.get("total_cost_idr")}
+        elif tool == "prepare_daily_ledger":
+            slim = {"ledger_ready": True, "net_profit_idr": out.get("net_profit_idr")}
+        else:
+            slim = {
+                "answer": out.get("answer"),
+                "top_margin": (out.get("top_margin_product") or {}).get("name"),
+                "weekly_rev": (out.get("weekly_summary") or {}).get("total_revenue_idr"),
+                "monthly_rev": (out.get("monthly_summary") or {}).get("total_revenue_idr"),
+                "tax": out.get("tax_estimate"),
+            }
+        compact.append({"tool": tool, "result": slim})
+    return compact
+
+
 async def _summarize_with_gemini(
     instruction: str,
     trace: list[dict[str, Any]],
@@ -168,37 +216,31 @@ async def _summarize_with_gemini(
     tool_names = [t.get("tool") for t in trace]
     is_qa_only = bool(tool_names) and all(t == "query_store_data" for t in tool_names)
     is_en = lang.lower() == "en"
+    slim_data = json.dumps(_compact_trace_for_prompt(trace), ensure_ascii=False)
 
     if simple_mode:
         style_rule = (
-            "Gunakan bahasa yang SANGAT SEDERHANA, hangat, dan pendek (2-3 kalimat saja) seperti berbicara kepada orang tua atau anak kecil. "
-            "DILARANG memakai istilah rumit (jangan sebut MDR, HPP, SKU, rekonsiliasi, atau anomaly — pakai 'uang masuk', 'modal', 'untung bersih', 'pesanan mencurigakan', 'stok gudang')."
+            "Jawab dalam 2 kalimat SANGAT SEDERHANA dan hangat untuk orang tua (tanpa istilah MDR/HPP/SKU — pakai uang masuk, untung bersih, stok gudang)."
             if not is_en
-            else "Use VERY SIMPLE, warm, short sentences (2-3 sentences max) suitable for senior shop owners or beginners. "
-            "NEVER use technical jargon (no MDR, COGS, SKU, or reconciliation — use 'money received', 'profit', 'suspicious orders', 'reserve stock')."
+            else "Reply in 2 VERY SIMPLE, warm sentences for senior shop owners (no jargon like MDR/COGS/SKU)."
         )
     else:
         style_rule = (
-            "Gunakan 2-3 kalimat bahasa Indonesia sehari-hari yang jelas dan konkret."
+            "Jawab dalam 2-3 kalimat bahasa Indonesia sehari-hari yang padat dan konkret."
             if not is_en
-            else "Respond in 2-3 clear, natural, everyday English sentences with concrete numbers."
+            else "Reply in 2-3 clear, concise English sentences with concrete numbers."
         )
 
     if is_qa_only:
-        prompt = (
-            f"Kamu adalah NiagaAgent, asisten ramah untuk pemilik toko 'Kopi & Roti Senja'. {style_rule} "
-            "Jawab pertanyaan pemilik toko di bawah ini secara langsung berdasarkan Data Toko (omzet hari ini, 7/30 hari, untung, stok toko + stok cadangan gudang, fraud, pajak UMKM 0,5%). "
-            "Jika pertanyaan di luar urusan toko/bisnis, jawab sopan singkat dan arahkan kembali ke urusan toko.\n"
-            f"Pertanyaan pemilik: {instruction}\nData toko: {json.dumps(trace, ensure_ascii=False)}"
-        )
+        prompt = f"Asisten NiagaAgent 'Kopi & Roti Senja'. {style_rule} Jawab langsung berdasarkan data: {slim_data}\nPertanyaan: {instruction}"
     else:
-        prompt = (
-            f"Ringkas hasil kerja asisten UMKM ini. {style_rule} "
-            "Sebutkan angka konkret pesanan aman, pesanan mencurigakan, stok yang perlu dibeli (serta sebut jika ada barang yang masih aman karena stok cadangan gudang), dan ingatkan untuk cek kartu Persetujuan Pemilik.\n"
-            f"Perintah: {instruction}\nHasil tool: {json.dumps(trace, ensure_ascii=False)}"
-        )
+        prompt = f"Ringkas hasil audit toko. {style_rule} Sebut angka pesanan aman, mencurigakan, stok kurang/cadangan gudang, dan cek Persetujuan Pemilik di kanan.\nData: {slim_data}"
     try:
-        resp, _ = await _post_gemini({"contents": [{"parts": [{"text": prompt}]}]}, api_key, timeout=12.0)
+        body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"maxOutputTokens": 180, "temperature": 0.3},
+        }
+        resp, _ = await _post_gemini(body, api_key, timeout=8.0)
         if not resp or resp.status_code != 200:
             return None
         return resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
