@@ -1626,3 +1626,14 @@ html[data-simple="true"] #simple-mode-btn {
     grid-template-columns: 1fr;
   }
 }
+
+/* Prevent pending badge clipping in narrow Approval Gate header */
+.gate-panel .panel-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pending-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

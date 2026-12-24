@@ -61,6 +61,25 @@ const UI_TEXT = {
     sfCash: "Uang Aman di Kas",
     simpleStockTitle: "Status Stok Toko & Cadangan Gudang",
     simpleStockSub: "Tekan tombol + atau - bila Bapak/Ibu punya stok cadangan di gudang agar asisten tidak menyuruh beli barang dobel.",
+    gateDesc: "Klik kartu untuk melihat Fraud Score, bukti mutasi bank, atau daftar belanja sebelum kamu setujui.",
+    btnTools: "+ Input / Scan Struk",
+    btnSimQris: "Simulasi QRIS Masuk",
+    btnSimFraud: "Simulasi Fraud Live",
+    btnCsv: "CSV Excel",
+    btnPdf: "Buku Kas PDF",
+    btnReset: "Reset Demo",
+    btnTechShow: "Lihat Log Teknis Agen (untuk Juri)",
+    btnTechHide: "Sembunyikan Log Teknis Agen",
+    kpiCash: "Saldo Kas Usaha",
+    kpiCashPo: "Simulasi Kas Pasca-PO",
+    kpiKur: "Skor Kesiapan Kredit / KUR",
+    kpiFraud: "Potensi Kerugian Dicegah",
+    kpiFraudSub: "Order bermasalah resmi ditahan",
+    tabOrders: "Pesanan & Cek Bayar",
+    tabAnalytics: "Laporan & Grafik",
+    tabProducts: "Stok & Untung",
+    tabLedgers: "Buku Kas Resmi",
+    tabLogs: "Catatan Aktivitas",
     chips: [
       { label: "Audit Lengkap Harian", cmd: "Rekap harian: audit transaksi fraud QRIS/transfer, cek stok kritis, siapkan PO restock, dan susun buku kas" },
       { label: "Cek Fraud QRIS", cmd: "Audit transaksi hari ini dan deteksi bukti transfer atau QRIS yang mencurigakan" },
@@ -89,6 +108,25 @@ const UI_TEXT = {
     sfCash: "Safe Cash Balance",
     simpleStockTitle: "Shop & Warehouse Reserve Stock",
     simpleStockSub: "Tap + or - if you have backup stock in storage so the assistant avoids ordering duplicate supplies.",
+    gateDesc: "Click any card to inspect Fraud Score, bank mutation proof, or restock items before approving.",
+    btnTools: "+ Add Order / Scan Receipt",
+    btnSimQris: "Simulate QRIS In",
+    btnSimFraud: "Simulate Live Fraud",
+    btnCsv: "Export CSV",
+    btnPdf: "Cashbook PDF",
+    btnReset: "Reset Demo",
+    btnTechShow: "View Agent Tech Log (for Judges)",
+    btnTechHide: "Hide Agent Tech Log",
+    kpiCash: "Business Cash Balance",
+    kpiCashPo: "Post-PO Cash Simulation",
+    kpiKur: "KUR Credit Readiness Score",
+    kpiFraud: "Potential Loss Prevented",
+    kpiFraudSub: "Suspicious orders officially held",
+    tabOrders: "Orders & Payments",
+    tabAnalytics: "Reports & Charts",
+    tabProducts: "Stock & Margin",
+    tabLedgers: "Official Cashbook",
+    tabLogs: "Activity Log",
     chips: [
       { label: "Full Daily Audit", cmd: "Daily recap: audit QRIS/transfer fraud, check critical stock, draft restock PO, and prepare daily ledger" },
       { label: "Check QRIS Fraud", cmd: "Audit today's transactions and detect suspicious transfer or QRIS receipts" },
@@ -288,12 +326,38 @@ function applyUiLanguageAndMode() {
   themeBtn.textContent = isDark ? ut("themeLight") : ut("themeDark");
   document.getElementById("summary-heading").textContent = ut("summaryHeading");
   document.getElementById("gate-heading").textContent = ut("gateHeading");
+  const gateDescEl = document.getElementById("gate-desc");
+  if (gateDescEl) gateDescEl.textContent = ut("gateDesc");
   document.getElementById("simple-fin-title").textContent = ut("simpleFinTitle");
   document.getElementById("sf-lbl-in").textContent = ut("sfIn");
   document.getElementById("sf-lbl-profit").textContent = ut("sfProfit");
   document.getElementById("sf-lbl-cash").textContent = ut("sfCash");
   document.getElementById("simple-stock-title").textContent = ut("simpleStockTitle");
   document.getElementById("simple-stock-sub").textContent = ut("simpleStockSub");
+  if (toggleToolsBtn) toggleToolsBtn.textContent = ut("btnTools");
+  if (simQrisBtn) simQrisBtn.textContent = ut("btnSimQris");
+  if (simFraudBtn) simFraudBtn.textContent = ut("btnSimFraud");
+  const csvDl = document.getElementById("csv-dl-btn");
+  if (csvDl) csvDl.textContent = ut("btnCsv");
+  const pdfDl = document.getElementById("pdf-dl-btn");
+  if (pdfDl) pdfDl.textContent = ut("btnPdf");
+  if (resetBtn) resetBtn.textContent = ut("btnReset");
+  if (toggleTechBtn) toggleTechBtn.textContent = techTraceBox.hidden ? ut("btnTechShow") : ut("btnTechHide");
+  const kCash = document.getElementById("kpi-lbl-cash");
+  if (kCash) kCash.textContent = ut("kpiCash");
+  const kCashPo = document.getElementById("kpi-lbl-cash-po");
+  if (kCashPo) kCashPo.textContent = ut("kpiCashPo");
+  const kKur = document.getElementById("kpi-lbl-kur");
+  if (kKur) kKur.textContent = ut("kpiKur");
+  const kFraud = document.getElementById("kpi-lbl-fraud");
+  if (kFraud) kFraud.textContent = ut("kpiFraud");
+  const kFraudSub = document.getElementById("kpi-fraud-sub");
+  if (kFraudSub) kFraudSub.textContent = ut("kpiFraudSub");
+  const tMap = { orders: "tabOrders", analytics: "tabAnalytics", products: "tabProducts", ledgers: "tabLedgers", logs: "tabLogs" };
+  Object.entries(tMap).forEach(([k, tk]) => {
+    const el = document.getElementById(`tlbl-${k}`);
+    if (el) el.textContent = ut(tk);
+  });
   if (speakBtn && !speakBtn.classList.contains("speaking")) {
     speakBtn.textContent = ut("speakLabel");
   }
@@ -309,9 +373,73 @@ function applyUiLanguageAndMode() {
   });
   renderSimpleHub();
   if (overviewData) {
+    renderKpis(overviewData.kpis);
     renderApprovals(overviewData.approvals);
     renderTab();
   }
+}
+
+const TAB_DESCRIPTIONS_EN = {
+  orders:
+    "<strong>Automatic Payment Verification:</strong> Compares customer payment claims (WhatsApp / Walk-in) against actual bank &amp; QRIS mutations. Flags amount mismatches, reused receipts, or unpaid orders with a Fraud Risk Score.",
+  analytics:
+    "<strong>Sales Reports &amp; Charts:</strong> View Weekly (7-day) or Monthly (30-day) revenue &amp; net profit trends, best-selling items, QRIS vs Transfer split, and automatic 0.5% MSME tax estimates merged live with today's orders.",
+  products:
+    "<strong>Stock &amp; Profit Monitor:</strong> Tracks shop stock, warehouse reserve stock, minimum thresholds, and product margins. Reserve stock prevents duplicate supplier POs.",
+  ledgers:
+    "<strong>Official Daily Cashbook:</strong> Verified income, COGS, 0.7% QRIS fee, and daily net profit. Locked only after Owner Approval, raising KUR Credit Readiness and exportable to PDF.",
+  logs:
+    "<strong>Activity Audit Log:</strong> Complete transparent trail of every AI tool check, WA Bot event, webhook delivery, and owner approval decision.",
+};
+
+function localizeMutationNote(note) {
+  if (currentLang !== "en") return note || "Belum masuk";
+  const m = String(note || "").toLowerCase();
+  if (m.includes("cocok")) return "Matched";
+  if (m.includes("selisih")) return "Amount mismatch";
+  if (m.includes("duplikat")) return "Duplicate ref";
+  if (m.includes("belum")) return "Not received";
+  return note || "Not received";
+}
+
+function localizeApprovalCopy(a) {
+  if (currentLang !== "en") return { title: a.title, summary: a.summary };
+  const p = a.payload || {};
+  if (a.action_type === "FINALIZE_DAILY_LEDGER") {
+    return {
+      title: `Lock Daily Cashbook (${p.entry_date || "Today"})`,
+      summary: `Verified income ${rp(p.verified_revenue_idr)} | COGS ${rp(p.estimated_cogs_idr)} | QRIS fee ${rp(p.mdr_fee_idr)} | Net profit ${rp(p.net_profit_idr)} (holding ${rp(p.flagged_amount_idr)} suspicious orders).`,
+    };
+  }
+  if (a.action_type === "APPROVE_RESTOCK_PO") {
+    const items = p.items || [];
+    const names = items.slice(0, 3).map((i) => i.name).join(", ") + (items.length > 3 ? "..." : "");
+    const supCnt = (p.suppliers || []).length;
+    return {
+      title: `Approve Restock PO Draft (${items.length} SKUs — ${rp(p.total_cost_idr)})`,
+      summary: `Restock ${items.length} low-stock items (${names}) from ${supCnt} supplier(s). Estimated total cost: ${rp(p.total_cost_idr)}.`,
+    };
+  }
+  if (a.action_type === "HOLD_SUSPICIOUS_ORDER") {
+    const order = (overviewData?.orders || []).find((o) => o.order_code === p.order_code);
+    const cust = order?.customer_name || "Customer";
+    const ref = order?.payment_ref || "-";
+    const method = order?.payment_method || "Payment";
+    const rLow = String(a.summary || p.reason || "").toLowerCase();
+    let enSum = `Suspicious payment detected for ${p.order_code} (${rp(p.amount_idr)}). Verify bank mutation before releasing items.`;
+    if (rLow.includes("duplikat") || rLow.includes("dipakai sebelumnya")) {
+      enSum = `Receipt code ${ref} was already used on an earlier order. Buyer may be reusing an old screenshot — no new funds received.`;
+    } else if (rLow.includes("selisih") || rLow.includes("nominal tidak cocok")) {
+      enSum = `Amount mismatch: buyer claimed ${rp(p.amount_idr)}, but bank received ${rp(order?.mutation_amount_idr || 0)} — suspected edited transfer receipt.`;
+    } else if (rLow.includes("belum masuk")) {
+      enSum = `${method} payment with ref ${ref} has not appeared in bank mutations yet (pending or unpaid).`;
+    }
+    return {
+      title: `Hold Order ${p.order_code} (${cust})`,
+      summary: enSum,
+    };
+  }
+  return { title: a.title, summary: a.summary };
 }
 
 const TAB_DESCRIPTIONS = {
@@ -350,18 +478,25 @@ function showToast(msg) {
 
 function renderKpis(kpis) {
   if (!kpis) return;
+  const isEn = currentLang === "en";
   document.getElementById("kpi-cash").textContent = rp(kpis.current_cash_idr);
-  document.getElementById("kpi-runway").textContent = `Cukup ~${kpis.runway_days} hari operasional`;
+  document.getElementById("kpi-runway").textContent = isEn
+    ? `Covers ~${kpis.runway_days} operating days`
+    : `Cukup ~${kpis.runway_days} hari operasional`;
   document.getElementById("kpi-cash-po").textContent = rp(kpis.cash_after_pending_po_idr);
-  document.getElementById("kpi-runway-po").textContent = `Sisa ~${kpis.runway_after_po_days} hari jika PO disetujui`;
+  document.getElementById("kpi-runway-po").textContent = isEn
+    ? `~${kpis.runway_after_po_days} days left if PO approved`
+    : `Sisa ~${kpis.runway_after_po_days} hari jika PO disetujui`;
   document.getElementById("kpi-kur").textContent = `${kpis.kur_score} / 100`;
   const kurBar = document.getElementById("kur-bar");
   if (kurBar) kurBar.style.width = `${Math.min(100, Math.max(0, kpis.kur_score))}%`;
-  document.getElementById("kpi-kur-tier").textContent = kpis.kur_tier;
+  const tierEn = kpis.kur_score >= 80 ? "Ready for KUR Loan" : kpis.kur_score >= 55 ? "Lock Daily Cashbook" : "Not Ready Yet";
+  document.getElementById("kpi-kur-tier").textContent = isEn ? tierEn : kpis.kur_tier;
   document.getElementById("kpi-fraud").textContent = rp(kpis.held_fraud_idr);
 }
 
 function buildApprovalDetailHtml(a) {
+  const isEn = currentLang === "en";
   const p = a.payload || {};
   if (a.action_type === "HOLD_SUSPICIOUS_ORDER") {
     const order = (overviewData?.orders || []).find((o) => o.order_code === p.order_code);
@@ -374,27 +509,27 @@ function buildApprovalDetailHtml(a) {
       .join("");
     const mutText = order
       ? order.mutation_amount_idr !== null && order.mutation_amount_idr !== undefined
-        ? `${rp(order.mutation_amount_idr)} (${order.mutation_note})`
-        : order.mutation_note || "Belum masuk rekening"
+        ? `${rp(order.mutation_amount_idr)} (${localizeMutationNote(order.mutation_note)})`
+        : localizeMutationNote(order.mutation_note)
       : "-";
     const signalsHtml = (p.signals || []).length
       ? `<ul class="signal-list">${p.signals.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`
       : "";
     return `
-      <div class="detail-kv"><span class="detail-k">Tingkat Risiko Fraud</span><span class="detail-v num" style="color:var(--danger)">${p.fraud_score ?? "-"}/100 (${(p.fraud_score || 0) >= 80 ? "Rawan Fraud" : "Perlu Cek"})</span></div>
-      <div class="detail-kv"><span class="detail-k">Kode Pesanan</span><span class="detail-v num">${esc(p.order_code)}</span></div>
-      <div class="detail-kv"><span class="detail-k">Pembeli / Asal Bank</span><span class="detail-v">${esc(order?.customer_name || "-")} · ${esc(order?.channel || "-")}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Fraud Risk Level" : "Tingkat Risiko Fraud"}</span><span class="detail-v num" style="color:var(--danger)">${p.fraud_score ?? "-"}/100 (${(p.fraud_score || 0) >= 80 ? (isEn ? "High Risk" : "Rawan Fraud") : isEn ? "Needs Check" : "Perlu Cek"})</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Order Code" : "Kode Pesanan"}</span><span class="detail-v num">${esc(p.order_code)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Buyer / Channel" : "Pembeli / Asal Bank"}</span><span class="detail-v">${esc(order?.customer_name || "-")} · ${esc(order?.channel || "-")}</span></div>
       <div class="detail-kv" style="flex-direction:column;align-items:stretch;gap:6px">
-        <span class="detail-k">Barang Dipesan (bisa diubah)</span>
+        <span class="detail-k">${isEn ? "Ordered Item (editable)" : "Barang Dipesan (bisa diubah)"}</span>
         <div class="mini-row">
           <select class="edit-sku" data-order="${esc(p.order_code)}" style="flex:1;height:28px;border-radius:5px;border:1px solid var(--border);background:var(--surface-alt);color:var(--ink);font-size:11.5px;padding:0 6px">${prodOptions}</select>
           <input class="edit-qty" data-order="${esc(p.order_code)}" type="number" min="1" value="${curItem.qty}" style="width:54px;height:28px;border-radius:5px;border:1px solid var(--border);background:var(--surface-alt);color:var(--ink);font-size:11.5px;padding:0 6px" />
-          <button type="button" class="btn-secondary save-item-btn" data-order="${esc(p.order_code)}" style="height:28px;font-size:11.5px;padding:0 8px">Ubah</button>
+          <button type="button" class="btn-secondary save-item-btn" data-order="${esc(p.order_code)}" style="height:28px;font-size:11.5px;padding:0 8px">${isEn ? "Update" : "Ubah"}</button>
         </div>
       </div>
-      <div class="detail-kv"><span class="detail-k">Metode / Kode Ref</span><span class="detail-v num">${esc(order?.payment_method || "-")} · ${esc(order?.payment_ref || "-")}</span></div>
-      <div class="detail-kv"><span class="detail-k">Nominal di Struk</span><span class="detail-v num">${rp(p.amount_idr)}</span></div>
-      <div class="detail-kv"><span class="detail-k">Uang Masuk Bank</span><span class="detail-v num" style="color:var(--danger)">${esc(mutText)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Method / Ref Code" : "Metode / Kode Ref"}</span><span class="detail-v num">${esc(order?.payment_method || "-")} · ${esc(order?.payment_ref || "-")}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Claimed on Receipt" : "Nominal di Struk"}</span><span class="detail-v num">${rp(p.amount_idr)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Bank Received" : "Uang Masuk Bank"}</span><span class="detail-v num" style="color:var(--danger)">${esc(mutText)}</span></div>
       ${signalsHtml}
     `;
   }
@@ -407,23 +542,23 @@ function buildApprovalDetailHtml(a) {
       )
       .join("");
     const simRow = kpis
-      ? `<div class="detail-kv"><span class="detail-k">Simulasi Kas Pasca-PO</span><span class="detail-v num" style="color:var(--accent)">${rp(kpis.cash_after_pending_po_idr)} (~${kpis.runway_after_po_days} hari)</span></div>`
+      ? `<div class="detail-kv"><span class="detail-k">${isEn ? "Post-PO Cash Simulation" : "Simulasi Kas Pasca-PO"}</span><span class="detail-v num" style="color:var(--accent)">${rp(kpis.cash_after_pending_po_idr)} (~${kpis.runway_after_po_days} ${isEn ? "days" : "hari"})</span></div>`
       : "";
     return (
       rows +
-      `<div class="detail-kv"><span class="detail-k">Supplier</span><span class="detail-v">${esc((p.suppliers || []).join(", "))}</span></div>` +
-      `<div class="detail-kv"><span class="detail-k">Total Belanja PO</span><span class="detail-v num">${rp(p.total_cost_idr)}</span></div>` +
+      `<div class="detail-kv"><span class="detail-k">${isEn ? "Suppliers" : "Supplier"}</span><span class="detail-v">${esc((p.suppliers || []).join(", "))}</span></div>` +
+      `<div class="detail-kv"><span class="detail-k">${isEn ? "Total PO Cost" : "Total Belanja PO"}</span><span class="detail-v num">${rp(p.total_cost_idr)}</span></div>` +
       simRow
     );
   }
   if (a.action_type === "FINALIZE_DAILY_LEDGER") {
     return `
-      <div class="detail-kv"><span class="detail-k">Tanggal Pembukuan</span><span class="detail-v num">${esc(p.entry_date)}</span></div>
-      <div class="detail-kv"><span class="detail-k">Pemasukan Sah</span><span class="detail-v num">${rp(p.verified_revenue_idr)}</span></div>
-      <div class="detail-kv"><span class="detail-k">Modal Barang (HPP)</span><span class="detail-v num">${rp(p.estimated_cogs_idr)}</span></div>
-      <div class="detail-kv"><span class="detail-k">Potongan QRIS (0,7%)</span><span class="detail-v num">${rp(p.mdr_fee_idr)}</span></div>
-      <div class="detail-kv"><span class="detail-k">Untung Bersih</span><span class="detail-v num" style="color:var(--accent)">${rp(p.net_profit_idr)}</span></div>
-      <div class="detail-kv"><span class="detail-k">Anomali Ditahan</span><span class="detail-v num" style="color:var(--danger)">${rp(p.flagged_amount_idr)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Ledger Date" : "Tanggal Pembukuan"}</span><span class="detail-v num">${esc(p.entry_date)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Verified Income" : "Pemasukan Sah"}</span><span class="detail-v num">${rp(p.verified_revenue_idr)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "COGS (Cost)" : "Modal Barang (HPP)"}</span><span class="detail-v num">${rp(p.estimated_cogs_idr)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "QRIS Fee (0.7%)" : "Potongan QRIS (0,7%)"}</span><span class="detail-v num">${rp(p.mdr_fee_idr)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Net Profit" : "Untung Bersih"}</span><span class="detail-v num" style="color:var(--accent)">${rp(p.net_profit_idr)}</span></div>
+      <div class="detail-kv"><span class="detail-k">${isEn ? "Held Anomalies" : "Anomali Ditahan"}</span><span class="detail-v num" style="color:var(--danger)">${rp(p.flagged_amount_idr)}</span></div>
     `;
   }
   return `<code>${esc(JSON.stringify(p))}</code>`;
@@ -450,11 +585,16 @@ function renderOverview(data) {
 }
 
 function renderApprovals(approvals) {
+  const isEn = currentLang === "en";
   const pending = approvals.filter((a) => a.status === "pending");
-  pendingBadge.textContent = `${pending.length} menunggu`;
+  pendingBadge.textContent = isEn ? `${pending.length} pending` : `${pending.length} menunggu`;
 
   if (approvals.length === 0) {
-    approvalList.innerHTML = `<p class="empty-note">Belum ada tindakan yang menunggu persetujuan. Klik "Audit Lengkap Harian" atau "Simulasi Fraud Live" di atas.</p>`;
+    approvalList.innerHTML = `<p class="empty-note">${
+      isEn
+        ? 'No actions waiting for approval yet. Click "Full Daily Audit" or "Simulate Live Fraud" above.'
+        : 'Belum ada tindakan yang menunggu persetujuan. Klik "Audit Lengkap Harian" atau "Simulasi Fraud Live" di atas.'
+    }</p>`;
     return;
   }
 
@@ -462,14 +602,15 @@ function renderApprovals(approvals) {
     .map((a) => {
       const isOpen = expandedApprovals.has(a.id);
       const p = a.payload || {};
+      const loc = localizeApprovalCopy(a);
       const fraudTag =
         a.action_type === "HOLD_SUSPICIOUS_ORDER" && p.fraud_score
-          ? `<span class="pill ${p.fraud_score >= 80 ? "pill-danger" : "pill-warn"}">${p.fraud_score >= 80 ? "RAWAN FRAUD" : "PERLU CEK"}</span>`
+          ? `<span class="pill ${p.fraud_score >= 80 ? "pill-danger" : "pill-warn"}">${p.fraud_score >= 80 ? (isEn ? "HIGH FRAUD" : "RAWAN FRAUD") : isEn ? "NEEDS CHECK" : "PERLU CEK"}</span>`
           : a.risk_level === "high"
-            ? `<span class="pill pill-danger">RAWAN</span>`
+            ? `<span class="pill pill-danger">${isEn ? "HIGH RISK" : "RAWAN"}</span>`
             : a.risk_level === "medium"
-              ? `<span class="pill pill-warn">PERLU CEK</span>`
-              : `<span class="pill pill-ok">AMAN</span>`;
+              ? `<span class="pill pill-warn">${isEn ? "NEEDS CHECK" : "PERLU CEK"}</span>`
+              : `<span class="pill pill-ok">${isEn ? "SAFE" : "AMAN"}</span>`;
 
       let extraLinks = "";
       if (a.status === "approved") {
@@ -477,12 +618,16 @@ function renderApprovals(approvals) {
         if (p.wa_url) {
           const waText =
             a.action_type === "HOLD_SUSPICIOUS_ORDER"
-              ? "Konfirmasi WA ke Pembeli"
-              : "Kirim PO ke WA Supplier";
+              ? isEn
+                ? "Confirm Buyer via WA"
+                : "Konfirmasi WA ke Pembeli"
+              : isEn
+                ? "Send PO to Supplier WA"
+                : "Kirim PO ke WA Supplier";
           links.push(`<a class="action-link-btn" href="${esc(p.wa_url)}" target="_blank" rel="noopener">${waText}</a>`);
         }
         if (a.action_type === "APPROVE_RESTOCK_PO") {
-          links.push(`<a class="action-link-btn" href="/api/po/${a.id}/pdf" download>Unduh Surat PO PDF</a>`);
+          links.push(`<a class="action-link-btn" href="/api/po/${a.id}/pdf" download>${isEn ? "Download PO PDF" : "Unduh Surat PO PDF"}</a>`);
         }
         if (links.length) {
           extraLinks = `<div class="action-links">${links.join("")}</div>`;
@@ -552,30 +697,42 @@ function renderApprovals(approvals) {
       } else {
         const approveLabel =
           a.action_type === "APPROVE_RESTOCK_PO"
-            ? "Setujui &amp; Tambah Stok"
+            ? isEn
+              ? "Approve &amp; Add Stock"
+              : "Setujui &amp; Tambah Stok"
             : a.action_type === "FINALIZE_DAILY_LEDGER"
-              ? "Sah-kan Buku Kas"
-              : "Setujui";
+              ? isEn
+                ? "Lock Cashbook"
+                : "Sah-kan Buku Kas"
+              : isEn
+                ? "Approve"
+                : "Setujui";
         const rejectLabel =
-          a.action_type === "APPROVE_RESTOCK_PO" ? "Tunda Belanja" : "Batal";
+          a.action_type === "APPROVE_RESTOCK_PO"
+            ? isEn
+              ? "Postpone"
+              : "Tunda Belanja"
+            : isEn
+              ? "Cancel"
+              : "Batal";
         statusHtml =
           a.status === "pending"
             ? `<div class="approval-btns">
                  <button type="button" class="btn-approve" data-id="${a.id}" data-dec="approved">${approveLabel}</button>
                  <button type="button" class="btn-reject" data-id="${a.id}" data-dec="rejected">${rejectLabel}</button>
                </div>`
-            : `<span class="pill ${a.status === "approved" ? "pill-ok" : "pill-warn"}">${a.status === "approved" ? "DISETUJUI" : "DITUNDA / DIBATALKAN"}</span>${extraLinks}`;
+            : `<span class="pill ${a.status === "approved" ? "pill-ok" : "pill-warn"}">${a.status === "approved" ? (isEn ? "APPROVED" : "DISETUJUI") : isEn ? "POSTPONED / CANCELLED" : "DITUNDA / DIBATALKAN"}</span>${extraLinks}`;
       }
 
       return `
         <article class="approval-card ${a.status !== "pending" ? "decided" : ""}">
           <button type="button" class="approval-header-btn" data-toggle="${a.id}" aria-expanded="${isOpen}">
             <div class="approval-top">
-              <span class="approval-title">${esc(a.title)}</span>
+              <span class="approval-title">${esc(loc.title)}</span>
               ${fraudTag}
             </div>
-            <p class="approval-summary">${esc(a.summary)}</p>
-            <span class="detail-toggle-hint">${isOpen ? "Sembunyikan rincian ▲" : "Klik untuk lihat rincian & bukti ▼"}</span>
+            <p class="approval-summary">${esc(loc.summary)}</p>
+            <span class="detail-toggle-hint">${isOpen ? (isEn ? "Hide details ▲" : "Sembunyikan rincian ▲") : isEn ? "Click to view details & proof ▼" : "Klik untuk lihat rincian & bukti ▼"}</span>
           </button>
           <div class="approval-detail" ${isOpen ? "" : "hidden"}>
             ${buildApprovalDetailHtml(a)}
@@ -799,50 +956,64 @@ function renderAnalyticsTab() {
     )
     .join("");
 
+  const isEn = currentLang === "en";
+  const topProd = (analyticsData.top_products || [])[0] || { name: "Kopi Susu Gula Aren", est_qty: 0 };
+  const insightText = isEn
+    ? `Over the last ${analyticsPeriod === "monthly" ? "30 days" : "7 days"}, verified revenue reached ${rp(s.total_revenue_idr)} (${s.growth_pct >= 0 ? "up" : "down"} ${Math.abs(s.growth_pct)}%) with ${rp(s.total_profit_idr)} net profit across ${s.total_tx} verified orders. Best seller: ${topProd.name} (~${topProd.est_qty} pcs), QRIS accounts for ${s.qris_pct}% of payments, and ${rp(s.total_fraud_blocked_idr)} in fraud was blocked.`
+    : analyticsData.insight;
+
+  const taxEst = analyticsData.tax_estimate;
+  const taxNoteText =
+    taxEst && isEn
+      ? taxEst.is_under_tax_free_limit
+        ? `Projected annual revenue (${rp(taxEst.annual_projected_revenue_idr)}) is under Indonesia's Rp500,000,000/yr MSME exemption threshold (Individual MSME = Rp0 Final Tax).`
+        : `Projected annual revenue (${rp(taxEst.annual_projected_revenue_idr)}) exceeds Rp500M/yr — 0.5% MSME Final Tax applies (~${rp(taxEst.monthly_pph_idr)}/mo).`
+      : taxEst?.status_note || "";
+
   tabContent.innerHTML = `
     <div class="analytics-bar">
-      <strong style="font-size:14px">Periode Laporan Penjualan</strong>
+      <strong style="font-size:14px">${isEn ? "Sales Report Period" : "Periode Laporan Penjualan"}</strong>
       <div class="period-toggle">
-        <button type="button" class="period-btn ${analyticsPeriod === "weekly" ? "active" : ""}" data-period="weekly">Mingguan (7 Hari)</button>
-        <button type="button" class="period-btn ${analyticsPeriod === "monthly" ? "active" : ""}" data-period="monthly">Bulanan (30 Hari)</button>
+        <button type="button" class="period-btn ${analyticsPeriod === "weekly" ? "active" : ""}" data-period="weekly">${isEn ? "Weekly (7 Days)" : "Mingguan (7 Hari)"}</button>
+        <button type="button" class="period-btn ${analyticsPeriod === "monthly" ? "active" : ""}" data-period="monthly">${isEn ? "Monthly (30 Days)" : "Bulanan (30 Hari)"}</button>
       </div>
     </div>
 
-    <div class="analytics-insight"><strong>Insight Asisten:</strong> ${esc(analyticsData.insight)}</div>
+    <div class="analytics-insight"><strong>${isEn ? "Assistant Insight:" : "Insight Asisten:"}</strong> ${esc(insightText)}</div>
 
     <div class="mini-kpi-grid">
-      <div class="mini-kpi"><span>Total Omzet (${s.growth_pct >= 0 ? "+" : ""}${s.growth_pct}%)</span><strong>${rp(s.total_revenue_idr)}</strong></div>
-      <div class="mini-kpi"><span>Total Untung Bersih</span><strong style="color:var(--accent)">${rp(s.total_profit_idr)}</strong></div>
-      <div class="mini-kpi"><span>Rata-Rata Harian</span><strong>${rp(s.avg_daily_revenue_idr)}</strong></div>
-      <div class="mini-kpi"><span>Fraud Dicegah</span><strong style="color:var(--danger)">${rp(s.total_fraud_blocked_idr)}</strong></div>
+      <div class="mini-kpi"><span>${isEn ? "Total Revenue" : "Total Omzet"} (${s.growth_pct >= 0 ? "+" : ""}${s.growth_pct}%)</span><strong>${rp(s.total_revenue_idr)}</strong></div>
+      <div class="mini-kpi"><span>${isEn ? "Total Net Profit" : "Total Untung Bersih"}</span><strong style="color:var(--accent)">${rp(s.total_profit_idr)}</strong></div>
+      <div class="mini-kpi"><span>${isEn ? "Daily Average" : "Rata-Rata Harian"}</span><strong>${rp(s.avg_daily_revenue_idr)}</strong></div>
+      <div class="mini-kpi"><span>${isEn ? "Fraud Blocked" : "Fraud Dicegah"}</span><strong style="color:var(--danger)">${rp(s.total_fraud_blocked_idr)}</strong></div>
     </div>
 
     ${
-      analyticsData.tax_estimate
+      taxEst
         ? `<div class="tax-card">
             <div class="tax-head">
               <div>
-                <div class="tax-title">Estimasi Pajak UMKM · ${esc(analyticsData.tax_estimate.regulation)}</div>
-                <div class="tax-note">${esc(analyticsData.tax_estimate.status_note)}</div>
+                <div class="tax-title">${isEn ? "MSME Tax Estimate · PP 55/2022 (0.5% Final Tax)" : "Estimasi Pajak UMKM · " + esc(taxEst.regulation)}</div>
+                <div class="tax-note">${esc(taxNoteText)}</div>
               </div>
-              <span class="pill ${analyticsData.tax_estimate.is_under_tax_free_limit ? "pill-ok" : "pill-warn"}">
-                ${analyticsData.tax_estimate.is_under_tax_free_limit ? "BEBAS PAJAK (< Rp500 Jt/Thn)" : "SETOR 0,5%"}
+              <span class="pill ${taxEst.is_under_tax_free_limit ? "pill-ok" : "pill-warn"}">
+                ${taxEst.is_under_tax_free_limit ? (isEn ? "TAX EXEMPT (< Rp500M/Yr)" : "BEBAS PAJAK (< Rp500 Jt/Thn)") : isEn ? "PAY 0.5%" : "SETOR 0,5%"}
               </span>
             </div>
             <div class="tax-metrics">
-              <span>Omzet 30 Hari: <strong>${rp(analyticsData.tax_estimate.monthly_revenue_idr)}</strong></span>
-              <span>Hitungan 0,5%/Bulan: <strong>${rp(analyticsData.tax_estimate.monthly_pph_idr)}</strong></span>
-              <span>Proyeksi Setahun: <strong>${rp(analyticsData.tax_estimate.annual_projected_revenue_idr)}</strong></span>
+              <span>${isEn ? "30-Day Revenue:" : "Omzet 30 Hari:"} <strong>${rp(taxEst.monthly_revenue_idr)}</strong></span>
+              <span>${isEn ? "0.5%/Month Calc:" : "Hitungan 0,5%/Bulan:"} <strong>${rp(taxEst.monthly_pph_idr)}</strong></span>
+              <span>${isEn ? "Annual Projection:" : "Proyeksi Setahun:"} <strong>${rp(taxEst.annual_projected_revenue_idr)}</strong></span>
             </div>
           </div>`
         : ""
     }
 
     <div class="svg-chart-wrap">
-      <div class="chart-title">Grafik Tren Omzet vs Untung Bersih (${analyticsPeriod === "monthly" ? "Per Minggu — 30 Hari" : "Harian — 7 Hari"})</div>
+      <div class="chart-title">${isEn ? "Revenue vs Net Profit Trend" : "Grafik Tren Omzet vs Untung Bersih"} (${analyticsPeriod === "monthly" ? (isEn ? "Weekly — 30 Days" : "Per Minggu — 30 Hari") : isEn ? "Daily — 7 Days" : "Harian — 7 Hari"})</div>
       <div class="chart-legend">
-        <span><i class="legend-dot" style="background:#0f766e"></i>Omzet Sah</span>
-        <span><i class="legend-dot" style="background:#f59e0b"></i>Untung Bersih</span>
+        <span><i class="legend-dot" style="background:#0f766e"></i>${isEn ? "Verified Revenue" : "Omzet Sah"}</span>
+        <span><i class="legend-dot" style="background:#f59e0b"></i>${isEn ? "Net Profit" : "Untung Bersih"}</span>
       </div>
       <svg viewBox="0 0 ${svgW} ${svgH}" width="100%" height="${svgH}" style="min-width:${Math.min(svgW, 480)}px;display:block">
         <line x1="${padL}" y1="${padT + chartH}" x2="${svgW - padL}" y2="${padT + chartH}" stroke="var(--border)" stroke-width="1"/>
@@ -852,30 +1023,30 @@ function renderAnalyticsTab() {
 
     <div class="split-analytics">
       <div class="chart-card" style="margin-bottom:0">
-        <div class="chart-title">Produk Terlaris &amp; Kontribusi Omzet</div>
+        <div class="chart-title">${isEn ? "Top-Selling Products & Revenue Share" : "Produk Terlaris & Kontribusi Omzet"}</div>
         <div class="chart-rows">${topProdHtml}</div>
       </div>
       <div class="chart-card" style="margin-bottom:0">
-        <div class="chart-title">Proporsi Metode Bayar &amp; Kanal Belanja</div>
-        <div style="font-size:12px;font-weight:700;color:var(--ink-sec)">Metode Pembayaran</div>
+        <div class="chart-title">${isEn ? "Payment Method & Order Channel Split" : "Proporsi Metode Bayar & Kanal Belanja"}</div>
+        <div style="font-size:12px;font-weight:700;color:var(--ink-sec)">${isEn ? "Payment Method" : "Metode Pembayaran"}</div>
         <div class="ratio-stack">
           <div style="width:${s.qris_pct}%;background:#0f766e"></div>
           <div style="width:${s.transfer_pct}%;background:#3b82f6"></div>
         </div>
-        <div class="ratio-meta"><span>QRIS: <strong>${s.qris_pct}%</strong></span><span>Transfer Bank: <strong>${s.transfer_pct}%</strong></span></div>
+        <div class="ratio-meta"><span>QRIS: <strong>${s.qris_pct}%</strong></span><span>${isEn ? "Bank Transfer:" : "Transfer Bank:"} <strong>${s.transfer_pct}%</strong></span></div>
 
-        <div style="font-size:12px;font-weight:700;color:var(--ink-sec)">Asal Pesanan</div>
+        <div style="font-size:12px;font-weight:700;color:var(--ink-sec)">${isEn ? "Order Channel" : "Asal Pesanan"}</div>
         <div class="ratio-stack">
           <div style="width:${s.dinein_pct}%;background:#f59e0b"></div>
           <div style="width:${s.online_pct}%;background:#14b8a6"></div>
         </div>
-        <div class="ratio-meta" style="margin-bottom:0"><span>Beli di Tempat: <strong>${s.dinein_pct}%</strong></span><span>Online (WA): <strong>${s.online_pct}%</strong></span></div>
+        <div class="ratio-meta" style="margin-bottom:0"><span>${isEn ? "Walk-in / Dine-in:" : "Beli di Tempat:"} <strong>${s.dinein_pct}%</strong></span><span>Online (WA): <strong>${s.online_pct}%</strong></span></div>
       </div>
     </div>
 
     <table class="data-table">
       <thead>
-        <tr><th>Tanggal / Periode</th><th>Transaksi</th><th>Omzet</th><th>Untung Bersih</th><th>Fraud Ditahan</th></tr>
+        <tr><th>${isEn ? "Date / Period" : "Tanggal / Periode"}</th><th>${isEn ? "Orders" : "Transaksi"}</th><th>${isEn ? "Revenue" : "Omzet"}</th><th>${isEn ? "Net Profit" : "Untung Bersih"}</th><th>${isEn ? "Fraud Blocked" : "Fraud Ditahan"}</th></tr>
       </thead>
       <tbody>${tableRows}</tbody>
     </table>
@@ -888,7 +1059,8 @@ function renderAnalyticsTab() {
 
 function renderTab() {
   if (!overviewData) return;
-  tabContext.innerHTML = TAB_DESCRIPTIONS[activeTab] || "";
+  const isEn = currentLang === "en";
+  tabContext.innerHTML = (isEn ? TAB_DESCRIPTIONS_EN[activeTab] : TAB_DESCRIPTIONS[activeTab]) || "";
 
   if (activeTab === "analytics") {
     renderAnalyticsTab();
@@ -899,7 +1071,7 @@ function renderTab() {
     tabContent.innerHTML = `
       <table class="data-table">
         <thead>
-          <tr><th>Kode</th><th>Pembeli</th><th>Metode / Ref</th><th>Klaim Pembeli</th><th>Uang Masuk Bank</th><th>Status</th></tr>
+          <tr><th>${isEn ? "Code" : "Kode"}</th><th>${isEn ? "Customer" : "Pembeli"}</th><th>${isEn ? "Method / Ref" : "Metode / Ref"}</th><th>${isEn ? "Claimed" : "Klaim Pembeli"}</th><th>${isEn ? "Bank Received" : "Uang Masuk Bank"}</th><th>Status</th></tr>
         </thead>
         <tbody>
           ${overviewData.orders
@@ -912,27 +1084,29 @@ function renderTab() {
                     : "pill-warn";
               const statusLabel =
                 o.status === "verified"
-                  ? "TERVERIFIKASI"
+                  ? isEn ? "VERIFIED" : "TERVERIFIKASI"
                   : o.status === "cancelled_timeout"
-                    ? "BATAL (WA TIMEOUT)"
+                    ? isEn ? "CANCELLED (WA TIMEOUT)" : "BATAL (WA TIMEOUT)"
                     : o.status === "held_fraud"
-                      ? "DITAHAN (FRAUD)"
-                      : "PERLU CEK";
+                      ? isEn ? "HELD (FRAUD)" : "DITAHAN (FRAUD)"
+                      : isEn ? "NEEDS CHECK" : "PERLU CEK";
               const mutOk = o.mutation_amount_idr === o.claimed_amount_idr;
+              const mutNote = localizeMutationNote(o.mutation_note);
               const mutHtml =
                 o.mutation_amount_idr !== null && o.mutation_amount_idr !== undefined
-                  ? `<span class="num" style="color:${mutOk ? "var(--accent)" : "var(--danger)"}">${rp(o.mutation_amount_idr)}</span><div class="sub-meta">${esc(o.mutation_note)}</div>`
-                  : `<span style="color:var(--danger);font-weight:700">${esc(o.mutation_note || "Belum masuk")}</span>`;
+                  ? `<span class="num" style="color:${mutOk ? "var(--accent)" : "var(--danger)"}">${rp(o.mutation_amount_idr)}</span><div class="sub-meta">${esc(mutNote)}</div>`
+                  : `<span style="color:var(--danger);font-weight:700">${esc(mutNote)}</span>`;
               const extra = o.flag_reason
                 ? `<div class="sub-meta" style="color:var(--danger)">${esc(o.flag_reason)}</div>`
                 : "";
+              const chLabel = isEn && o.channel === "Beli di Tempat" ? "Walk-in" : o.channel;
               return `
                 <tr>
-                  <td data-label="Kode" class="num">${esc(o.order_code)}</td>
-                  <td data-label="Pembeli"><div><strong>${esc(o.customer_name)}</strong><div class="sub-meta">${esc(o.channel)}</div></div></td>
-                  <td data-label="Metode / Ref" class="num">${esc(o.payment_method)} · ${esc(o.payment_ref)}</td>
-                  <td data-label="Klaim Pembeli" class="num">${rp(o.claimed_amount_idr)}</td>
-                  <td data-label="Uang Masuk Bank"><div>${mutHtml}</div></td>
+                  <td data-label="${isEn ? "Code" : "Kode"}" class="num">${esc(o.order_code)}</td>
+                  <td data-label="${isEn ? "Customer" : "Pembeli"}"><div><strong>${esc(o.customer_name)}</strong><div class="sub-meta">${esc(chLabel)}</div></div></td>
+                  <td data-label="${isEn ? "Method / Ref" : "Metode / Ref"}" class="num">${esc(o.payment_method)} · ${esc(o.payment_ref)}</td>
+                  <td data-label="${isEn ? "Claimed" : "Klaim Pembeli"}" class="num">${rp(o.claimed_amount_idr)}</td>
+                  <td data-label="${isEn ? "Bank Received" : "Uang Masuk Bank"}"><div>${mutHtml}</div></td>
                   <td data-label="Status"><div><span class="pill ${cls}">${statusLabel}</span>${extra}</div></td>
                 </tr>
               `;
@@ -948,15 +1122,15 @@ function renderTab() {
     );
     const chartHtml = `
       <div class="chart-card">
-        <div class="chart-title">Grafik Margin Keuntungan per Produk &amp; Indikator Stok</div>
+        <div class="chart-title">${isEn ? "Profit Margin per Product & Stock Health" : "Grafik Margin Keuntungan per Produk & Indikator Stok"}</div>
         <div class="chart-rows">
           ${overviewData.products
             .map((p) => {
               const margin = Math.max(0, p.price_idr - p.cost_idr);
               const pct = margin > 0 ? Math.max(8, Math.round((margin / maxMargin) * 100)) : 5;
-              const low = p.stock < p.min_stock;
+              const low = Number(p.stock) + Number(p.reserve_stock || 0) < p.min_stock;
               const barColor = low ? "var(--danger)" : "var(--accent)";
-              const labelVal = margin > 0 ? `+${rp(margin)}/pcs` : "Bahan baku";
+              const labelVal = margin > 0 ? `+${rp(margin)}/pcs` : isEn ? "Raw material" : "Bahan baku";
               return `
                 <div class="chart-row">
                   <span class="chart-name">${esc(p.name)}</span>
@@ -974,7 +1148,7 @@ function renderTab() {
       `
       <table class="data-table">
         <thead>
-          <tr><th>SKU</th><th>Nama Produk</th><th>Toko / Min</th><th>Cadangan Gudang</th><th>Modal / Harga Jual</th><th>Status</th></tr>
+          <tr><th>SKU</th><th>${isEn ? "Product" : "Nama Produk"}</th><th>${isEn ? "Shop / Min" : "Toko / Min"}</th><th>${isEn ? "Warehouse Reserve" : "Cadangan Gudang"}</th><th>${isEn ? "Cost / Sell Price" : "Modal / Harga Jual"}</th><th>Status</th></tr>
         </thead>
         <tbody>
           ${overviewData.products
@@ -986,17 +1160,17 @@ function renderTab() {
               return `
                 <tr>
                   <td data-label="SKU" class="num">${esc(p.sku)}</td>
-                  <td data-label="Produk"><div><strong>${esc(p.name)}</strong><div class="sub-meta">Supplier: ${esc(p.supplier)}</div></div></td>
-                  <td data-label="Toko / Min" class="num">${p.stock} / ${p.min_stock}</td>
-                  <td data-label="Cadangan Gudang">
+                  <td data-label="${isEn ? "Product" : "Produk"}"><div><strong>${esc(p.name)}</strong><div class="sub-meta">Supplier: ${esc(p.supplier)}</div></div></td>
+                  <td data-label="${isEn ? "Shop / Min" : "Toko / Min"}" class="num">${p.stock} / ${p.min_stock}</td>
+                  <td data-label="${isEn ? "Warehouse Reserve" : "Cadangan Gudang"}">
                     <div class="reserve-ctrl">
                       <button type="button" class="reserve-btn tbl-reserve-btn" data-rsku="${esc(p.sku)}" data-rval="${Math.max(0, reserve - 2)}">−</button>
                       <span class="num" style="min-width:24px;text-align:center">${reserve}</span>
                       <button type="button" class="reserve-btn tbl-reserve-btn" data-rsku="${esc(p.sku)}" data-rval="${reserve + 2}">+</button>
                     </div>
                   </td>
-                  <td data-label="Modal / Jual" class="num">${rp(p.cost_idr)} / ${rp(p.price_idr)}</td>
-                  <td data-label="Status"><span class="pill ${low ? "pill-danger" : "pill-ok"}">${low ? "STOK KRITIS" : covered ? "AMAN (GUDANG)" : "AMAN"}</span></td>
+                  <td data-label="${isEn ? "Cost / Sell" : "Modal / Jual"}" class="num">${rp(p.cost_idr)} / ${rp(p.price_idr)}</td>
+                  <td data-label="Status"><span class="pill ${low ? "pill-danger" : "pill-ok"}">${low ? (isEn ? "LOW STOCK" : "STOK KRITIS") : covered ? (isEn ? "SAFE (RESERVE)" : "AMAN (GUDANG)") : isEn ? "SAFE" : "AMAN"}</span></td>
                 </tr>
               `;
             })
@@ -1009,25 +1183,29 @@ function renderTab() {
     });
   } else if (activeTab === "ledgers") {
     if (overviewData.ledgers.length === 0) {
-      tabContent.innerHTML = `<p class="empty-note">Belum ada buku kas yang dikunci hari ini. Jalankan "Audit Lengkap Harian", lalu klik "Sah-kan Buku Kas" di panel kanan.</p>`;
+      tabContent.innerHTML = `<p class="empty-note">${
+        isEn
+          ? 'No daily cashbook locked yet. Run "Full Daily Audit", then click "Lock Cashbook" on the right panel.'
+          : 'Belum ada buku kas yang dikunci hari ini. Jalankan "Audit Lengkap Harian", lalu klik "Sah-kan Buku Kas" di panel kanan.'
+      }</p>`;
       return;
     }
     tabContent.innerHTML = `
       <table class="data-table">
         <thead>
-          <tr><th>Tanggal</th><th>Pemasukan Sah</th><th>Modal (HPP)</th><th>Potongan QRIS</th><th>Untung Bersih</th><th>Anomali Ditahan</th></tr>
+          <tr><th>${isEn ? "Date" : "Tanggal"}</th><th>${isEn ? "Verified Income" : "Pemasukan Sah"}</th><th>${isEn ? "COGS" : "Modal (HPP)"}</th><th>${isEn ? "QRIS Fee" : "Potongan QRIS"}</th><th>${isEn ? "Net Profit" : "Untung Bersih"}</th><th>${isEn ? "Held Fraud" : "Anomali Ditahan"}</th></tr>
         </thead>
         <tbody>
           ${overviewData.ledgers
             .map(
               (l) => `
               <tr>
-                <td data-label="Tanggal" class="num">${esc(l.entry_date)}</td>
-                <td data-label="Pemasukan Sah" class="num">${rp(l.verified_revenue_idr)}</td>
-                <td data-label="Modal (HPP)" class="num">${rp(l.estimated_cogs_idr)}</td>
-                <td data-label="Potongan QRIS" class="num">${rp(l.mdr_fee_idr)}</td>
-                <td data-label="Untung Bersih" class="num" style="color:var(--accent)"><strong>${rp(l.net_profit_idr)}</strong></td>
-                <td data-label="Anomali Ditahan" class="num" style="color:var(--danger)">${rp(l.flagged_amount_idr)}</td>
+                <td data-label="${isEn ? "Date" : "Tanggal"}" class="num">${esc(l.entry_date)}</td>
+                <td data-label="${isEn ? "Verified Income" : "Pemasukan Sah"}" class="num">${rp(l.verified_revenue_idr)}</td>
+                <td data-label="${isEn ? "COGS" : "Modal (HPP)"}" class="num">${rp(l.estimated_cogs_idr)}</td>
+                <td data-label="${isEn ? "QRIS Fee" : "Potongan QRIS"}" class="num">${rp(l.mdr_fee_idr)}</td>
+                <td data-label="${isEn ? "Net Profit" : "Untung Bersih"}" class="num" style="color:var(--accent)"><strong>${rp(l.net_profit_idr)}</strong></td>
+                <td data-label="${isEn ? "Held Fraud" : "Anomali Ditahan"}" class="num" style="color:var(--danger)">${rp(l.flagged_amount_idr)}</td>
               </tr>
             `
             )
@@ -1039,16 +1217,16 @@ function renderTab() {
     tabContent.innerHTML = `
       <table class="data-table">
         <thead>
-          <tr><th>Pelaku</th><th>Tindakan</th><th>Keterangan</th></tr>
+          <tr><th>${isEn ? "Actor" : "Pelaku"}</th><th>${isEn ? "Event" : "Tindakan"}</th><th>${isEn ? "Detail" : "Keterangan"}</th></tr>
         </thead>
         <tbody>
           ${overviewData.audit_logs
             .map(
               (l) => `
               <tr>
-                <td data-label="Pelaku"><strong>${esc(l.actor)}</strong></td>
-                <td data-label="Tindakan" class="num">${esc(l.event)}</td>
-                <td data-label="Keterangan">${esc(l.detail)}</td>
+                <td data-label="${isEn ? "Actor" : "Pelaku"}"><strong>${esc(l.actor)}</strong></td>
+                <td data-label="${isEn ? "Event" : "Tindakan"}" class="num">${esc(l.event)}</td>
+                <td data-label="${isEn ? "Detail" : "Keterangan"}">${esc(l.detail)}</td>
               </tr>
             `
             )
@@ -1182,9 +1360,7 @@ toggleToolsBtn.addEventListener("click", () => {
 toggleTechBtn.addEventListener("click", () => {
   const isHidden = techTraceBox.hidden;
   techTraceBox.hidden = !isHidden;
-  toggleTechBtn.textContent = isHidden
-    ? "Sembunyikan Log Teknis Agen"
-    : "Lihat Log Teknis Agen (untuk Juri)";
+  toggleTechBtn.textContent = isHidden ? ut("btnTechHide") : ut("btnTechShow");
 });
 
 simQrisBtn.addEventListener("click", async () => {

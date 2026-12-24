@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=17" />
+  <link rel="stylesheet" href="/static/styles.css?v=18" />
 </head>
 <body>
   <div class="app-frame">
@@ -34,8 +34,8 @@
           <button id="sim-qris-btn" type="button" class="btn-secondary hide-in-simple">Simulasi QRIS Masuk</button>
           <button id="sim-fraud-btn" type="button" class="btn-secondary btn-danger-outline hide-in-simple">Simulasi Fraud Live</button>
           <button id="theme-btn" type="button" class="btn-secondary">Mode Gelap</button>
-          <a href="/api/ledger/csv" class="btn-secondary hide-in-simple" download>CSV Excel</a>
-          <a href="/api/ledger/pdf" class="btn-secondary hide-in-simple" download>Buku Kas PDF</a>
+          <a id="csv-dl-btn" href="/api/ledger/csv" class="btn-secondary hide-in-simple" download>CSV Excel</a>
+          <a id="pdf-dl-btn" href="/api/ledger/pdf" class="btn-secondary hide-in-simple" download>Buku Kas PDF</a>
           <button id="reset-btn" type="button" class="btn-secondary hide-in-simple">Reset Demo</button>
         </div>
       </div>
@@ -136,7 +136,7 @@
       <section class="kpi-strip hide-in-simple" aria-label="Ringkasan Kesehatan Usaha">
         <div class="kpi-box kpi-teal">
           <div class="kpi-top">
-            <span class="kpi-label">Saldo Kas Usaha</span>
+            <span id="kpi-lbl-cash" class="kpi-label">Saldo Kas Usaha</span>
             <span class="kpi-icon-badge badge-teal">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
             </span>
@@ -146,7 +146,7 @@
         </div>
         <div class="kpi-box kpi-amber">
           <div class="kpi-top">
-            <span class="kpi-label">Simulasi Kas Pasca-PO</span>
+            <span id="kpi-lbl-cash-po" class="kpi-label">Simulasi Kas Pasca-PO</span>
             <span class="kpi-icon-badge badge-amber">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
             </span>
@@ -156,7 +156,7 @@
         </div>
         <div class="kpi-box kpi-kur">
           <div class="kpi-top">
-            <span class="kpi-label">Skor Kesiapan Kredit / KUR</span>
+            <span id="kpi-lbl-kur" class="kpi-label">Skor Kesiapan Kredit / KUR</span>
             <span class="kpi-icon-badge badge-teal">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 6 6 .9-4.5 4.3 1.1 6.3L12 16.5 6.4 19.5l1.1-6.3L3 8.9 9 8z"/></svg>
             </span>
@@ -167,13 +167,13 @@
         </div>
         <div class="kpi-box kpi-danger">
           <div class="kpi-top">
-            <span class="kpi-label">Potensi Kerugian Dicegah</span>
+            <span id="kpi-lbl-fraud" class="kpi-label">Potensi Kerugian Dicegah</span>
             <span class="kpi-icon-badge badge-danger">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M12 8v4m0 4h.01"/></svg>
             </span>
           </div>
           <strong id="kpi-fraud" class="kpi-val num" style="color:var(--danger)">Rp0</strong>
-          <span class="kpi-sub">Order bermasalah resmi ditahan</span>
+          <span id="kpi-fraud-sub" class="kpi-sub">Order bermasalah resmi ditahan</span>
         </div>
       </section>
 
@@ -230,11 +230,11 @@
 
           <div class="panel data-panel hide-in-simple">
             <div class="tabs-bar" role="tablist">
-              <button type="button" class="tab-btn active" data-tab="orders">Pesanan &amp; Cek Bayar (<span id="cnt-orders">0</span>)</button>
-              <button type="button" class="tab-btn" data-tab="analytics">Laporan &amp; Grafik</button>
-              <button type="button" class="tab-btn" data-tab="products">Stok &amp; Untung (<span id="cnt-products">0</span>)</button>
-              <button type="button" class="tab-btn" data-tab="ledgers">Buku Kas Resmi (<span id="cnt-ledgers">0</span>)</button>
-              <button type="button" class="tab-btn" data-tab="logs">Catatan Aktivitas (<span id="cnt-logs">0</span>)</button>
+              <button type="button" class="tab-btn active" data-tab="orders"><span id="tlbl-orders">Pesanan &amp; Cek Bayar</span> (<span id="cnt-orders">0</span>)</button>
+              <button type="button" class="tab-btn" data-tab="analytics"><span id="tlbl-analytics">Laporan &amp; Grafik</span></button>
+              <button type="button" class="tab-btn" data-tab="products"><span id="tlbl-products">Stok &amp; Untung</span> (<span id="cnt-products">0</span>)</button>
+              <button type="button" class="tab-btn" data-tab="ledgers"><span id="tlbl-ledgers">Buku Kas Resmi</span> (<span id="cnt-ledgers">0</span>)</button>
+              <button type="button" class="tab-btn" data-tab="logs"><span id="tlbl-logs">Catatan Aktivitas</span> (<span id="cnt-logs">0</span>)</button>
             </div>
             <div id="tab-context" class="tab-context"></div>
             <div id="tab-content" class="tab-content"></div>
@@ -247,7 +247,7 @@
               <h2 id="gate-heading">Persetujuan Pemilik (Approval Gate)</h2>
               <span id="pending-badge" class="pending-badge">0 menunggu</span>
             </div>
-            <p class="gate-desc">Klik kartu untuk melihat Fraud Score, bukti mutasi bank, atau daftar belanja sebelum kamu setujui.</p>
+            <p id="gate-desc" class="gate-desc">Klik kartu untuk melihat Fraud Score, bukti mutasi bank, atau daftar belanja sebelum kamu setujui.</p>
             <div id="approval-list" class="approval-list"></div>
           </div>
         </aside>
@@ -255,6 +255,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/app.js?v=18"></script>
 </body>
 </html>
