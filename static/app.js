@@ -1292,44 +1292,271 @@ form.addEventListener("submit", (e) => {
 
 const voiceBtn = document.getElementById("voice-btn");
 if (voiceBtn) {
+  const MIC_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" x2="12" y1="19" y2="22" /></svg>`;
+  const STOP_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>`;
+
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const isFirefox = navigator.userAgent.toLowerCase().includes("firefox");
+
+  let voiceActive = false;
   let activeRec = null;
-  voiceBtn.addEventListener("click", () => {
-    if (!SpeechRec) {
-      showToast("Browser ini belum mendukung Web Speech API suara. Ketik perintah langsung di kolom atau gunakan browser dengan dukungan mic.");
-      return;
+  let mediaRecorder = null;
+  let mediaStream = null;
+  let audioChunks = [];
+  let recTimerId = null;
+  let recSeconds = 0;
+  let baseInputBeforeVoice = "";
+  let finalVoiceBuffer = "";
+
+  function resetVoiceUI() {
+    voiceActive = false;
+    clearInterval(recTimerId);
+    recTimerId = null;
+    voiceBtn.classList.remove("listening");
+    voiceBtn.innerHTML = MIC_SVG;
+    voiceBtn.title = currentLang === "en" ? "Voice Command (Click to speak)" : "Perintah Suara (Klik untuk bicara)";
+  }
+
+  function releaseMediaStream() {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((tr) => tr.stop());
+      mediaStream = null;
     }
+  }
+
+  function stopVoiceImmediately() {
     if (activeRec) {
-      activeRec.stop();
+      const r = activeRec;
+      activeRec = null;
+      try {
+        r.onend = null;
+        r.onerror = null;
+        r.onresult = null;
+        r.stop();
+        r.abort();
+      } catch {
+        // ignore abort race
+      }
+      resetVoiceUI();
+      input.focus();
+      showToast(
+        currentLang === "en"
+          ? "Voice stopped. Review or edit the command above, then click Run Assistant."
+          : "Rekaman suara berhenti. Cek atau perbaiki teks di kolom, lalu klik Jalankan Asisten."
+      );
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = currentLang === "en" ? "en-US" : "id-ID";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    activeRec = rec;
+
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+      try {
+        mediaRecorder.stop();
+      } catch {
+        releaseMediaStream();
+        resetVoiceUI();
+      }
+      return;
+    }
+
+    releaseMediaStream();
+    resetVoiceUI();
+  }
+
+  async function startMediaRecorderVoice() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast(
+        currentLang === "en"
+          ? "Microphone requires HTTPS or localhost permission in this browser."
+          : "Mikrofon butuh izin browser (buka lewat localhost / HTTPS)."
+      );
+      return;
+    }
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      showToast(
+        currentLang === "en"
+          ? "Microphone permission denied. Please allow mic access in browser settings."
+          : "Izin mikrofon ditolak. Aktifkan izin mic di ikon gembok/alamat browser."
+      );
+      return;
+    }
+
+    audioChunks = [];
+    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")
+        ? "audio/ogg;codecs=opus"
+        : "";
+    mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+    voiceActive = true;
+    recSeconds = 0;
     voiceBtn.classList.add("listening");
+    voiceBtn.innerHTML = STOP_SVG;
+    voiceBtn.title = currentLang === "en" ? "Click to STOP recording" : "Klik untuk BERHENTI merekam";
+
     showToast(
       currentLang === "en"
-        ? "Listening (English)... please speak your command."
-        : "Mendengarkan suara (Bahasa Indonesia)... silakan ucapkan perintah."
+        ? "Recording voice (00:00)... Speak now, then click the red square button to stop."
+        : "Merekam suara (00:00)... Silakan bicara, lalu klik tombol merah untuk berhenti."
     );
-    rec.onresult = (ev) => {
-      const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
-      if (transcript) {
-        input.value = transcript;
-        showToast(`Suara terbaca: "${transcript}"`);
-        runAgent(transcript);
+    recTimerId = setInterval(() => {
+      recSeconds += 1;
+      showToast(
+        currentLang === "en"
+          ? `Recording voice (${fmtClock(recSeconds)})... Click red button to stop & preview text.`
+          : `Merekam suara (${fmtClock(recSeconds)})... Klik tombol merah untuk berhenti & lihat teks.`
+      );
+      if (recSeconds >= 25) stopVoiceImmediately();
+    }, 1000);
+
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+    };
+
+    mediaRecorder.onstop = async () => {
+      const actualMime = mediaRecorder?.mimeType || "audio/webm";
+      releaseMediaStream();
+      mediaRecorder = null;
+      resetVoiceUI();
+
+      const blob = new Blob(audioChunks, { type: actualMime });
+      audioChunks = [];
+      if (blob.size < 400) {
+        showToast(currentLang === "en" ? "Recording too short. Try speaking again." : "Rekaman terlalu singkat. Coba bicara lagi.");
+        return;
+      }
+
+      showToast(currentLang === "en" ? "Transcribing voice into command box..." : "Mengubah suara menjadi teks di kolom perintah...");
+      try {
+        const b64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        const cleanMime = actualMime.split(";")[0] || "audio/webm";
+        const res = await fetch("/api/voice/transcribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ audio_base64: b64, mime_type: cleanMime, lang: currentLang }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.detail || "Gagal mengubah suara menjadi teks.");
+          return;
+        }
+        const txt = (data.transcript || "").trim();
+        if (!txt) {
+          showToast(currentLang === "en" ? "No clear speech detected. Please try again." : "Suara tidak terdengar jelas. Coba ulangi lebih dekat ke mic.");
+          return;
+        }
+        input.value = txt;
+        input.focus();
+        showToast(
+          currentLang === "en"
+            ? "Voice preview ready! Edit if needed, then click Run Assistant."
+            : "Teks suara masuk di kolom! Silakan cek/koreksi lalu klik Jalankan Asisten."
+        );
+      } catch {
+        showToast("Gagal menghubungi layanan transkripsi suara.");
       }
     };
+
+    mediaRecorder.start();
+  }
+
+  function startSpeechApiVoice() {
+    const rec = new SpeechRec();
+    rec.lang = currentLang === "en" ? "en-US" : "id-ID";
+    rec.interimResults = true;
+    rec.continuous = true;
+    rec.maxAlternatives = 1;
+
+    baseInputBeforeVoice = input.value.trim();
+    finalVoiceBuffer = "";
+    activeRec = rec;
+    voiceActive = true;
+    voiceBtn.classList.add("listening");
+    voiceBtn.innerHTML = STOP_SVG;
+    voiceBtn.title = currentLang === "en" ? "Click to STOP listening" : "Klik untuk BERHENTI mendengar";
+
+    showToast(
+      currentLang === "en"
+        ? "Listening live... Text appears in the input box. Click red button to stop & edit."
+        : "Mendengarkan live... Teks langsung muncul di kolom. Klik tombol merah untuk berhenti & koreksi."
+    );
+
+    rec.onresult = (ev) => {
+      let interim = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const piece = ev.results[i][0]?.transcript || "";
+        if (ev.results[i].isFinal) {
+          finalVoiceBuffer += (finalVoiceBuffer ? " " : "") + piece.trim();
+        } else {
+          interim += piece;
+        }
+      }
+      const combined = [baseInputBeforeVoice, finalVoiceBuffer, interim.trim()].filter(Boolean).join(" ");
+      input.value = combined;
+    };
+
     rec.onerror = (ev) => {
-      showToast(`Mic suara gagal (${ev.error || "izin ditolak"}). Pastikan izin mikrofon aktif.`);
-    };
-    rec.onend = () => {
+      const errCode = ev.error || "error";
       activeRec = null;
-      voiceBtn.classList.remove("listening");
+      resetVoiceUI();
+      if (errCode === "network" || errCode === "service-not-allowed") {
+        showToast(
+          currentLang === "en"
+            ? "Browser speech service unavailable — switching to direct mic recording..."
+            : "Layanan speech browser tidak tersedia — beralih ke rekaman mic langsung..."
+        );
+        startMediaRecorderVoice();
+        return;
+      }
+      if (errCode !== "aborted") {
+        showToast(
+          currentLang === "en"
+            ? `Mic stopped (${errCode}). Check mic permission or edit text manually.`
+            : `Mic berhenti (${errCode}). Pastikan izin mikrofon aktif.`
+        );
+      }
     };
-    rec.start();
+
+    rec.onend = () => {
+      if (activeRec === rec) {
+        activeRec = null;
+        resetVoiceUI();
+        if (input.value.trim()) {
+          input.focus();
+          showToast(
+            currentLang === "en"
+              ? "Voice preview ready! Edit if needed, then click Run Assistant."
+              : "Teks suara siap! Cek/koreksi dulu lalu klik Jalankan Asisten."
+          );
+        }
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {
+      activeRec = null;
+      resetVoiceUI();
+      startMediaRecorderVoice();
+    }
+  }
+
+  voiceBtn.addEventListener("click", () => {
+    if (voiceActive || activeRec || (mediaRecorder && mediaRecorder.state !== "inactive")) {
+      stopVoiceImmediately();
+      return;
+    }
+    // Firefox lacks Google's SpeechRecognition backend -> use universal MediaRecorder + Gemini Audio directly
+    if (SpeechRec && !isFirefox) {
+      startSpeechApiVoice();
+    } else {
+      startMediaRecorderVoice();
+    }
   });
 }
 

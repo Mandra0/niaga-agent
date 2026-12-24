@@ -13,7 +13,12 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.agent import ReceiptValidationError, extract_receipt_with_vision, run_agent_workflow
+from app.agent import (
+    ReceiptValidationError,
+    extract_receipt_with_vision,
+    run_agent_workflow,
+    transcribe_audio_with_gemini,
+)
 from app.db import (
     _connect,
     add_mutation,
@@ -61,6 +66,12 @@ class WaBotStartRequest(BaseModel):
 
 class WaBotResolveRequest(BaseModel):
     action: str = Field(..., pattern="^(buyer_verified|timeout_cancel)$")
+
+
+class VoiceTranscribeRequest(BaseModel):
+    audio_base64: str = Field(..., min_length=10)
+    mime_type: str = Field(default="audio/webm")
+    lang: str = Field(default="id", pattern="^(id|en)$")
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -258,6 +269,15 @@ def wa_bot_resolve(order_code: str, req: WaBotResolveRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"outcome": outcome, "overview": fetch_overview()}
+
+
+@app.post("/api/voice/transcribe")
+async def voice_transcribe(req: VoiceTranscribeRequest):
+    try:
+        transcript = await transcribe_audio_with_gemini(req.audio_base64, req.mime_type, req.lang)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"transcript": transcript}
 
 
 @app.post("/api/demo/simulate-fraud")

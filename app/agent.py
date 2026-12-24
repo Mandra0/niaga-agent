@@ -210,6 +210,43 @@ class ReceiptValidationError(ValueError):
     """Raised when an uploaded image is not a valid payment/transfer receipt."""
 
 
+async def transcribe_audio_with_gemini(audio_b64: str, mime_type: str, lang: str = "id") -> str:
+    """Transcribe short voice command audio (webm/ogg/mp4/wav) using Gemini 3.5 Flash-Lite."""
+    api_key = _get_gemini_key()
+    if not audio_b64:
+        raise ValueError("Rekaman suara kosong.")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY belum terpasang untuk transkripsi suara server.")
+
+    lang_hint = "Bahasa Inggris" if lang.lower() == "en" else "Bahasa Indonesia"
+    prompt = (
+        f"Transkripsikan rekaman perintah suara pemilik toko UMKM ini ke teks {lang_hint} yang rapi dan akurat. "
+        "Kembalikan HANYA teks transkripsi murni tanpa tanda kutip, tanpa penjelasan tambahan. "
+        "Jika tidak ada suara ucapan yang jelas, kembalikan string kosong."
+    )
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inlineData": {"mimeType": mime_type or "audio/webm", "data": audio_b64}},
+                ]
+            }
+        ]
+    }
+    resp, _ = await _post_gemini(body, api_key, timeout=20.0)
+    if resp is None or resp.status_code != 200:
+        code = resp.status_code if resp is not None else "network"
+        raise ValueError(f"Gagal mentranskripsi suara (status {code}). Coba lagi.")
+    try:
+        cands = resp.json().get("candidates") or []
+        parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
+        text = "".join(p.get("text", "") for p in parts).strip()
+        return text.strip('"').strip("'").strip()
+    except Exception as exc:
+        raise ValueError("Hasil transkripsi suara tidak terbaca.") from exc
+
+
 async def extract_receipt_with_vision(image_b64: str, mime_type: str, filename: str) -> dict[str, Any]:
     """Strictly verify & extract Indonesian bank transfer / QRIS receipt via Gemini 2.5 Flash Vision."""
     api_key = _get_gemini_key()
