@@ -3,6 +3,9 @@ const input = document.getElementById("instruction-input");
 const runBtn = document.getElementById("run-btn");
 const resetBtn = document.getElementById("reset-btn");
 const themeBtn = document.getElementById("theme-btn");
+const simpleModeBtn = document.getElementById("simple-mode-btn");
+const speakBtn = document.getElementById("speak-btn");
+const simpleHub = document.getElementById("simple-hub");
 const toggleToolsBtn = document.getElementById("toggle-tools-btn");
 const toolsDrawer = document.getElementById("tools-drawer");
 const simQrisBtn = document.getElementById("sim-qris-btn");
@@ -32,7 +35,284 @@ let overviewData = null;
 let analyticsData = null;
 let analyticsPeriod = "weekly";
 let activeTab = "orders";
+let currentLang = localStorage.getItem("niaga_lang") === "en" ? "en" : "id";
+let simpleMode = localStorage.getItem("niaga_simple") === "true";
 const expandedApprovals = new Set();
+const activeWaBots = new Map(); // orderCode -> { durationSec, remainingSec, reminded, intervalId }
+
+const UI_TEXT = {
+  id: {
+    cmdTitle: "Asisten AI Pembukuan, Stok & Cek Pembayaran UMKM",
+    cmdSub: "Cukup klik atau ketik perintah. Asisten mengecek bukti bayar, stok, dan skor KUR—keputusan penting tetap menunggu persetujuan kamu.",
+    cmdPlaceholder: "Ketik atau ucapkan perintah bebas, mis: Cek fraud hari ini, ide promo kopi susu, atau pajak bulan ini...",
+    runBtn: "Jalankan Asisten",
+    runningBtn: "Mengecek...",
+    simpleOn: "Keluar Mode Simpel",
+    simpleOff: "Mode Simpel",
+    themeDark: "Mode Gelap",
+    themeLight: "Mode Terang",
+    summaryHeading: "Ringkasan Asisten Hari Ini",
+    speakLabel: "🔊 Dengarkan",
+    speakStop: "⏹ Berhenti",
+    gateHeading: "Persetujuan Pemilik (Approval Gate)",
+    simpleFinTitle: "Keuangan Toko Hari Ini & 7 Hari Terakhir",
+    sfIn: "Uang Masuk Hari Ini",
+    sfProfit: "Untung Bersih Hari Ini",
+    sfCash: "Uang Aman di Kas",
+    simpleStockTitle: "Status Stok Toko & Cadangan Gudang",
+    simpleStockSub: "Tekan tombol + atau - bila Bapak/Ibu punya stok cadangan di gudang agar asisten tidak menyuruh beli barang dobel.",
+    chips: [
+      { label: "Audit Lengkap Harian", cmd: "Rekap harian: audit transaksi fraud QRIS/transfer, cek stok kritis, siapkan PO restock, dan susun buku kas" },
+      { label: "Cek Fraud QRIS", cmd: "Audit transaksi hari ini dan deteksi bukti transfer atau QRIS yang mencurigakan" },
+      { label: "Stok & Draf PO", cmd: "Analisis stok kritis dan buatkan draf PO restock ke supplier" },
+      { label: "Tanya: Produk Paling Untung?", cmd: "Produk apa yang paling untung hari ini?" },
+      { label: "Estimasi Pajak 0,5%", cmd: "Berapa estimasi pajak UMKM 0,5% dari omzet bulan ini?" },
+    ],
+  },
+  en: {
+    cmdTitle: "AI Bookkeeping, Inventory & Anti-Fraud Co-Pilot for MSMEs",
+    cmdSub: "Click, type, or speak a command. The assistant audits payments, warehouse reserve stock, and KUR readiness—you approve every critical action.",
+    cmdPlaceholder: "Type or speak freely, e.g. Audit today's QRIS payments, check low stock, or monthly tax estimate...",
+    runBtn: "Run Assistant",
+    runningBtn: "Checking...",
+    simpleOn: "Exit Simple Mode",
+    simpleOff: "Simple Mode",
+    themeDark: "Dark Mode",
+    themeLight: "Light Mode",
+    summaryHeading: "Today's Assistant Summary",
+    speakLabel: "🔊 Listen",
+    speakStop: "⏹ Stop",
+    gateHeading: "Owner Approval Gate (HITL)",
+    simpleFinTitle: "Today's Finances & 7-Day Trend",
+    sfIn: "Money Received Today",
+    sfProfit: "Today's Net Profit",
+    sfCash: "Safe Cash Balance",
+    simpleStockTitle: "Shop & Warehouse Reserve Stock",
+    simpleStockSub: "Tap + or - if you have backup stock in storage so the assistant avoids ordering duplicate supplies.",
+    chips: [
+      { label: "Full Daily Audit", cmd: "Daily recap: audit QRIS/transfer fraud, check critical stock, draft restock PO, and prepare daily ledger" },
+      { label: "Check QRIS Fraud", cmd: "Audit today's transactions and detect suspicious transfer or QRIS receipts" },
+      { label: "Stock & Draft PO", cmd: "Analyze critical stock and draft a supplier restock PO" },
+      { label: "Ask: Top Profit Item?", cmd: "Which product is the most profitable today?" },
+      { label: "0.5% Tax Estimate", cmd: "What is our 0.5% MSME tax estimate for this month?" },
+    ],
+  },
+};
+
+function ut(key) {
+  return (UI_TEXT[currentLang] && UI_TEXT[currentLang][key]) || UI_TEXT.id[key] || key;
+}
+
+function stopSpeaking() {
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  if (speakBtn) {
+    speakBtn.classList.remove("speaking");
+    speakBtn.textContent = ut("speakLabel");
+  }
+}
+
+function pickGentleVoice(langPrefix) {
+  if (!("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  const matching = voices.filter((v) => (v.lang || "").toLowerCase().startsWith(langPrefix));
+  if (!matching.length) return null;
+  const preferredKeywords = ["gadis", "google bahasa", "natural", "samantha", "zira", "aria", "jenny", "female", "damayanti"];
+  for (const kw of preferredKeywords) {
+    const found = matching.find((v) => v.name.toLowerCase().includes(kw));
+    if (found) return found;
+  }
+  return matching[0];
+}
+
+function speakText(text) {
+  if (!("speechSynthesis" in window)) {
+    showToast(currentLang === "en" ? "Browser does not support text-to-speech." : "Browser ini belum mendukung suara baca (TTS).");
+    return;
+  }
+  if (window.speechSynthesis.speaking) {
+    stopSpeaking();
+    return;
+  }
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return;
+  const utter = new SpeechSynthesisUtterance(clean);
+  const langCode = currentLang === "en" ? "en-US" : "id-ID";
+  utter.lang = langCode;
+  utter.rate = 0.94;
+  utter.pitch = 1.02;
+  const v = pickGentleVoice(currentLang === "en" ? "en" : "id");
+  if (v) utter.voice = v;
+  utter.onstart = () => {
+    if (speakBtn) {
+      speakBtn.classList.add("speaking");
+      speakBtn.textContent = ut("speakStop");
+    }
+  };
+  utter.onend = () => stopSpeaking();
+  utter.onerror = () => stopSpeaking();
+  window.speechSynthesis.speak(utter);
+}
+
+function fmtClock(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+}
+
+function renderSimpleHub() {
+  if (!simpleHub) return;
+  simpleHub.hidden = !simpleMode;
+  if (!simpleMode || !overviewData) return;
+
+  const k = overviewData.kpis || {};
+  document.getElementById("sf-val-in").textContent = rp(k.verified_revenue_idr);
+  document.getElementById("sf-val-profit").textContent = rp(k.today_net_profit_idr);
+  document.getElementById("sf-val-cash").textContent = rp(k.current_cash_idr);
+
+  // Render simple 7-day financial bar chart
+  const chartBox = document.getElementById("simple-chart-box");
+  if (analyticsData && analyticsData.series && analyticsData.series.length) {
+    const pts = analyticsData.series.slice(-7);
+    const maxV = Math.max(100000, ...pts.map((d) => d.revenue_idr));
+    const svgW = Math.max(460, pts.length * 70);
+    const svgH = 165;
+    const chartH = 105;
+    const padT = 22;
+    const bars = pts
+      .map((d, i) => {
+        const x = 14 + i * ((svgW - 28) / pts.length);
+        const hRev = Math.max(6, Math.round((d.revenue_idr / maxV) * chartH));
+        const hProf = Math.max(5, Math.round((d.profit_idr / maxV) * chartH));
+        const yRev = padT + chartH - hRev;
+        const yProf = padT + chartH - hProf;
+        return `
+          <rect x="${x + 4}" y="${yRev}" width="22" height="${hRev}" rx="4" fill="#0f766e"/>
+          <rect x="${x + 28}" y="${yProf}" width="22" height="${hProf}" rx="4" fill="#f59e0b"/>
+          <text x="${x + 27}" y="${yRev - 5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ink-sec)">${rpShort(d.revenue_idr)}</text>
+          <text x="${x + 27}" y="${padT + chartH + 17}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink-muted)">${esc(d.label)}</text>
+        `;
+      })
+      .join("");
+    const leg1 = currentLang === "en" ? "Sales" : "Uang Masuk";
+    const leg2 = currentLang === "en" ? "Net Profit" : "Untung Bersih";
+    chartBox.innerHTML = `
+      <div class="chart-legend" style="margin-bottom:6px">
+        <span><i class="legend-dot" style="background:#0f766e"></i>${leg1}</span>
+        <span><i class="legend-dot" style="background:#f59e0b"></i>${leg2}</span>
+      </div>
+      <svg viewBox="0 0 ${svgW} ${svgH}" width="100%" height="${svgH}" style="min-width:420px;display:block">
+        <line x1="12" y1="${padT + chartH}" x2="${svgW - 12}" y2="${padT + chartH}" stroke="var(--border)" stroke-width="1"/>
+        ${bars}
+      </svg>
+    `;
+  } else {
+    chartBox.innerHTML = `<p class="empty-note">${currentLang === "en" ? "Loading 7-day financial chart..." : "Memuat grafik keuangan 7 hari..."}</p>`;
+    loadAnalytics("weekly");
+  }
+
+  // Render Simple Stock & Reserve Cards
+  const stockList = document.getElementById("simple-stock-list");
+  stockList.innerHTML = (overviewData.products || [])
+    .map((p) => {
+      const reserve = Number(p.reserve_stock || 0);
+      const eff = Number(p.stock) + reserve;
+      const isLow = eff < p.min_stock;
+      const covered = p.stock < p.min_stock && eff >= p.min_stock;
+      const badgeCls = isLow ? "pill-danger" : "pill-ok";
+      const badgeTxt = isLow
+        ? currentLang === "en"
+          ? "LOW STOCK"
+          : "MAU HABIS"
+        : covered
+          ? currentLang === "en"
+            ? "SAFE (RESERVE)"
+            : "AMAN (ADA GUDANG)"
+          : currentLang === "en"
+            ? "SAFE"
+            : "AMAN";
+      const metaTxt =
+        currentLang === "en"
+          ? `Shop: ${p.stock} · Reserve: ${reserve} (Min ${p.min_stock})`
+          : `Toko: ${p.stock} · Gudang: ${reserve} (Min ${p.min_stock})`;
+      return `
+        <div class="simple-stock-card">
+          <div>
+            <div class="simple-stock-name">${esc(p.name)}</div>
+            <div class="simple-stock-meta">${metaTxt}</div>
+            <span class="pill ${badgeCls}" style="margin-top:6px;display:inline-block">${badgeTxt}</span>
+          </div>
+          <div class="reserve-ctrl" title="Ubah stok cadangan gudang">
+            <button type="button" class="reserve-btn" data-rsku="${esc(p.sku)}" data-rval="${Math.max(0, reserve - 2)}">−</button>
+            <strong class="num" style="min-width:26px;text-align:center">${reserve}</strong>
+            <button type="button" class="reserve-btn" data-rsku="${esc(p.sku)}" data-rval="${reserve + 2}">+</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  stockList.querySelectorAll(".reserve-btn").forEach((btn) => {
+    btn.addEventListener("click", () => updateReserveStock(btn.dataset.rsku, Number(btn.dataset.rval)));
+  });
+}
+
+async function updateReserveStock(sku, newVal) {
+  const res = await fetch(`/api/products/${encodeURIComponent(sku)}/reserve`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reserve_stock: Math.max(0, newVal) }),
+  });
+  const data = await res.json();
+  if (res.ok) {
+    renderOverview(data.overview);
+    showToast(
+      currentLang === "en"
+        ? `Warehouse reserve for ${data.updated.name} updated to ${data.updated.reserve_stock} pcs.`
+        : `Stok cadangan gudang ${data.updated.name} diubah jadi ${data.updated.reserve_stock} pcs.`
+    );
+  }
+}
+
+function applyUiLanguageAndMode() {
+  document.documentElement.lang = currentLang;
+  document.documentElement.setAttribute("data-simple", simpleMode ? "true" : "false");
+  document.getElementById("cmd-title").textContent = ut("cmdTitle");
+  document.querySelector(".cmd-sub").textContent = ut("cmdSub");
+  input.placeholder = ut("cmdPlaceholder");
+  if (!runBtn.disabled) runBtn.textContent = ut("runBtn");
+  simpleModeBtn.textContent = simpleMode ? ut("simpleOn") : ut("simpleOff");
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  themeBtn.textContent = isDark ? ut("themeLight") : ut("themeDark");
+  document.getElementById("summary-heading").textContent = ut("summaryHeading");
+  document.getElementById("gate-heading").textContent = ut("gateHeading");
+  document.getElementById("simple-fin-title").textContent = ut("simpleFinTitle");
+  document.getElementById("sf-lbl-in").textContent = ut("sfIn");
+  document.getElementById("sf-lbl-profit").textContent = ut("sfProfit");
+  document.getElementById("sf-lbl-cash").textContent = ut("sfCash");
+  document.getElementById("simple-stock-title").textContent = ut("simpleStockTitle");
+  document.getElementById("simple-stock-sub").textContent = ut("simpleStockSub");
+  if (speakBtn && !speakBtn.classList.contains("speaking")) {
+    speakBtn.textContent = ut("speakLabel");
+  }
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.lang === currentLang);
+  });
+  const chipEls = document.querySelectorAll(".chip");
+  ut("chips").forEach((c, i) => {
+    if (chipEls[i]) {
+      chipEls[i].textContent = c.label;
+      chipEls[i].dataset.cmd = c.cmd;
+    }
+  });
+  renderSimpleHub();
+  if (overviewData) {
+    renderApprovals(overviewData.approvals);
+    renderTab();
+  }
+}
 
 const TAB_DESCRIPTIONS = {
   orders:
@@ -161,6 +441,7 @@ function renderOverview(data) {
   }
   renderKpis(data.kpis);
   renderApprovals(data.approvals);
+  renderSimpleHub();
   if (activeTab === "analytics") {
     loadAnalytics(analyticsPeriod);
   } else {
@@ -210,15 +491,63 @@ function renderApprovals(approvals) {
 
       let statusHtml = "";
       if (a.action_type === "HOLD_SUSPICIOUS_ORDER") {
+        const orderCode = p.order_code || "";
+        const botState = activeWaBots.get(orderCode);
         if (a.status === "pending") {
+          const waHref = p.wa_url ? `<a class="action-link-btn" href="${esc(p.wa_url)}" target="_blank" rel="noopener">${currentLang === "en" ? "Open Real WA" : "Chat WA Asli"}</a>` : "";
+          let botPanel = "";
+          if (botState) {
+            const reminderBubble = botState.reminded
+              ? `<div class="wabot-bubble reminder"><strong>WA Bot (${currentLang === "en" ? "2nd Reminder" : "Pengingat ke-2"}):</strong> ${
+                  currentLang === "en"
+                    ? `No reply yet for ${esc(orderCode)}. Order will auto-cancel if timer reaches 00:00.`
+                    : `Belum ada balasan untuk ${esc(orderCode)}. Pesanan akan otomatis dibatalkan bila waktu habis.`
+                }</div>`
+              : "";
+            botPanel = `
+              <div class="wabot-box">
+                <div class="wabot-timer-head">
+                  <span>🤖 WA Bot ${currentLang === "en" ? "Waiting Reply" : "Menunggu Balasan"}</span>
+                  <span class="wabot-clock" data-bot-clock="${esc(orderCode)}">${fmtClock(botState.remainingSec)}</span>
+                </div>
+                <div class="wabot-bubbles">
+                  <div class="wabot-bubble"><strong>WA Bot:</strong> ${
+                    currentLang === "en"
+                      ? `Hi, please confirm payment for ${esc(orderCode)} (${rp(p.amount_idr)}) before timer ends so we can prepare your order.`
+                      : `Halo Kak, mohon kirim bukti bayar sah untuk ${esc(orderCode)} (${rp(p.amount_idr)}) sebelum waktu habis agar pesanan bisa diproses.`
+                  }</div>
+                  ${reminderBubble}
+                </div>
+                <div class="wabot-controls">
+                  <button type="button" class="btn-approve wabot-resolve-btn" data-order="${esc(orderCode)}" data-action="buyer_verified" style="font-size:11.5px;padding:5px 9px">${currentLang === "en" ? "Sim: Buyer Paid" : "Sim: Pembeli Bayar Sah"}</button>
+                  <button type="button" class="btn-danger-solid wabot-resolve-btn" data-order="${esc(orderCode)}" data-action="timeout_cancel" style="font-size:11.5px;padding:5px 9px">${currentLang === "en" ? "Sim: Timeout Cancel" : "Sim: Timeout Batal"}</button>
+                  ${waHref}
+                </div>
+              </div>
+            `;
+          } else {
+            botPanel = `
+              <div class="wabot-box">
+                <div class="wabot-controls">
+                  <select class="wabot-select" data-bot-dur="${esc(orderCode)}" aria-label="Durasi timer WA Bot">
+                    <option value="1">${currentLang === "en" ? "Demo: 1 Min" : "Demo: 1 Menit"}</option>
+                    <option value="3">${currentLang === "en" ? "Normal: 3 Min" : "Normal: 3 Menit"}</option>
+                  </select>
+                  <button type="button" class="btn-secondary wabot-start-btn" data-order="${esc(orderCode)}" style="height:32px;font-size:12px">🤖 ${currentLang === "en" ? "Start WA Bot" : "Jalankan WA Bot"}</button>
+                  ${waHref}
+                </div>
+              </div>
+            `;
+          }
           statusHtml = `<div class="approval-btns">
-               <button type="button" class="btn-danger-solid" data-id="${a.id}" data-dec="approved">Tahan Pesanan</button>
-               <button type="button" class="btn-approve" data-id="${a.id}" data-dec="rejected">Valid &amp; Sudah Dibayar</button>
-             </div>`;
+               <button type="button" class="btn-danger-solid" data-id="${a.id}" data-dec="approved">${currentLang === "en" ? "Hold Order" : "Tahan Pesanan"}</button>
+               <button type="button" class="btn-approve" data-id="${a.id}" data-dec="rejected">${currentLang === "en" ? "Valid &amp; Paid" : "Valid &amp; Sudah Dibayar"}</button>
+             </div>${botPanel}`;
         } else if (a.status === "approved") {
-          statusHtml = `<span class="pill pill-danger">PESANAN DITAHAN</span>${extraLinks}`;
+          const isTimeout = (a.decided_note || "").toLowerCase().includes("timeout");
+          statusHtml = `<span class="pill pill-danger">${isTimeout ? (currentLang === "en" ? "AUTO-CANCELLED (TIMEOUT)" : "AUTO-BATAL (WA BOT TIMEOUT)") : currentLang === "en" ? "ORDER HELD" : "PESANAN DITAHAN"}</span>${extraLinks}`;
         } else {
-          statusHtml = `<span class="pill pill-ok">VALID · SUDAH DIBAYAR</span>`;
+          statusHtml = `<span class="pill pill-ok">${currentLang === "en" ? "VALID · PAID" : "VALID · SUDAH DIBAYAR"}</span>`;
         }
       } else {
         const approveLabel =
@@ -310,6 +639,79 @@ function renderApprovals(approvals) {
       }
     });
   });
+
+  approvalList.querySelectorAll(".wabot-start-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const code = btn.dataset.order;
+      const sel = approvalList.querySelector(`.wabot-select[data-bot-dur="${code}"]`);
+      const mins = Number(sel?.value || 1);
+      await startWaBotSession(code, mins);
+    });
+  });
+
+  approvalList.querySelectorAll(".wabot-resolve-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await resolveWaBotSession(btn.dataset.order, btn.dataset.action);
+    });
+  });
+}
+
+async function startWaBotSession(orderCode, durationMinutes) {
+  if (activeWaBots.has(orderCode)) {
+    clearInterval(activeWaBots.get(orderCode).intervalId);
+  }
+  await fetch(`/api/orders/${encodeURIComponent(orderCode)}/bot-start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ duration_minutes: durationMinutes }),
+  });
+  const totalSec = durationMinutes * 60;
+  const remindAt = durationMinutes === 1 ? 30 : 60; // 30s left on 1-min demo; minute 2 (60s left) on 3-min normal
+  const state = { durationSec: totalSec, remainingSec: totalSec, reminded: false, intervalId: null };
+  state.intervalId = setInterval(() => {
+    state.remainingSec -= 1;
+    const clockEl = approvalList.querySelector(`[data-bot-clock="${orderCode}"]`);
+    if (clockEl) clockEl.textContent = fmtClock(state.remainingSec);
+    if (!state.reminded && state.remainingSec <= remindAt && state.remainingSec > 0) {
+      state.reminded = true;
+      renderApprovals(overviewData.approvals);
+      showToast(
+        currentLang === "en"
+          ? `WA Bot sent 2nd reminder for ${orderCode}.`
+          : `WA Bot mengirim pengingat ke-2 ke pembeli ${orderCode}.`
+      );
+    }
+    if (state.remainingSec <= 0) {
+      resolveWaBotSession(orderCode, "timeout_cancel");
+    }
+  }, 1000);
+  activeWaBots.set(orderCode, state);
+  renderApprovals(overviewData.approvals);
+  showToast(
+    currentLang === "en"
+      ? `WA Bot started for ${orderCode} (${durationMinutes} min timer).`
+      : `WA Bot aktif untuk ${orderCode} (batas waktu ${durationMinutes} menit).`
+  );
+}
+
+async function resolveWaBotSession(orderCode, action) {
+  const existing = activeWaBots.get(orderCode);
+  if (existing) {
+    clearInterval(existing.intervalId);
+    activeWaBots.delete(orderCode);
+  }
+  const res = await fetch(`/api/orders/${encodeURIComponent(orderCode)}/bot-resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action }),
+  });
+  const data = await res.json();
+  if (res.ok) {
+    renderOverview(data.overview);
+    showToast(data.outcome.effect);
+  } else {
+    showToast(data.detail || "Gagal menyelesaikan sesi WA Bot.");
+  }
 }
 
 function rpShort(val) {
@@ -325,6 +727,7 @@ async function loadAnalytics(period = analyticsPeriod) {
   if (res.ok) {
     analyticsData = await res.json();
     if (activeTab === "analytics") renderTab();
+    if (simpleMode) renderSimpleHub();
   }
 }
 
@@ -504,15 +907,17 @@ function renderTab() {
               const cls =
                 o.status === "verified"
                   ? "pill-ok"
-                  : o.status === "held_fraud"
+                  : o.status === "held_fraud" || o.status === "cancelled_timeout"
                     ? "pill-danger"
                     : "pill-warn";
               const statusLabel =
                 o.status === "verified"
                   ? "TERVERIFIKASI"
-                  : o.status === "held_fraud"
-                    ? "DITAHAN (FRAUD)"
-                    : "PERLU CEK";
+                  : o.status === "cancelled_timeout"
+                    ? "BATAL (WA TIMEOUT)"
+                    : o.status === "held_fraud"
+                      ? "DITAHAN (FRAUD)"
+                      : "PERLU CEK";
               const mutOk = o.mutation_amount_idr === o.claimed_amount_idr;
               const mutHtml =
                 o.mutation_amount_idr !== null && o.mutation_amount_idr !== undefined
@@ -569,19 +974,29 @@ function renderTab() {
       `
       <table class="data-table">
         <thead>
-          <tr><th>SKU</th><th>Nama Produk</th><th>Sisa / Minimal</th><th>Modal / Harga Jual</th><th>Status</th></tr>
+          <tr><th>SKU</th><th>Nama Produk</th><th>Toko / Min</th><th>Cadangan Gudang</th><th>Modal / Harga Jual</th><th>Status</th></tr>
         </thead>
         <tbody>
           ${overviewData.products
             .map((p) => {
-              const low = p.stock < p.min_stock;
+              const reserve = Number(p.reserve_stock || 0);
+              const eff = Number(p.stock) + reserve;
+              const low = eff < p.min_stock;
+              const covered = p.stock < p.min_stock && eff >= p.min_stock;
               return `
                 <tr>
                   <td data-label="SKU" class="num">${esc(p.sku)}</td>
                   <td data-label="Produk"><div><strong>${esc(p.name)}</strong><div class="sub-meta">Supplier: ${esc(p.supplier)}</div></div></td>
-                  <td data-label="Sisa / Min" class="num">${p.stock} / ${p.min_stock}</td>
+                  <td data-label="Toko / Min" class="num">${p.stock} / ${p.min_stock}</td>
+                  <td data-label="Cadangan Gudang">
+                    <div class="reserve-ctrl">
+                      <button type="button" class="reserve-btn tbl-reserve-btn" data-rsku="${esc(p.sku)}" data-rval="${Math.max(0, reserve - 2)}">−</button>
+                      <span class="num" style="min-width:24px;text-align:center">${reserve}</span>
+                      <button type="button" class="reserve-btn tbl-reserve-btn" data-rsku="${esc(p.sku)}" data-rval="${reserve + 2}">+</button>
+                    </div>
+                  </td>
                   <td data-label="Modal / Jual" class="num">${rp(p.cost_idr)} / ${rp(p.price_idr)}</td>
-                  <td data-label="Status"><span class="pill ${low ? "pill-danger" : "pill-ok"}">${low ? "STOK KRITIS" : "AMAN"}</span></td>
+                  <td data-label="Status"><span class="pill ${low ? "pill-danger" : "pill-ok"}">${low ? "STOK KRITIS" : covered ? "AMAN (GUDANG)" : "AMAN"}</span></td>
                 </tr>
               `;
             })
@@ -589,6 +1004,9 @@ function renderTab() {
         </tbody>
       </table>
     `;
+    tabContent.querySelectorAll(".tbl-reserve-btn").forEach((btn) => {
+      btn.addEventListener("click", () => updateReserveStock(btn.dataset.rsku, Number(btn.dataset.rval)));
+    });
   } else if (activeTab === "ledgers") {
     if (overviewData.ledgers.length === 0) {
       tabContent.innerHTML = `<p class="empty-note">Belum ada buku kas yang dikunci hari ini. Jalankan "Audit Lengkap Harian", lalu klik "Sah-kan Buku Kas" di panel kanan.</p>`;
@@ -661,13 +1079,14 @@ function renderSummaryAndTrace(run) {
 }
 
 async function runAgent(instruction) {
+  stopSpeaking();
   runBtn.disabled = true;
-  runBtn.textContent = "Mengecek...";
+  runBtn.textContent = ut("runningBtn");
   try {
     const res = await fetch("/api/agent/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ instruction }),
+      body: JSON.stringify({ instruction, lang: currentLang, simple_mode: simpleMode }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -676,10 +1095,14 @@ async function runAgent(instruction) {
     }
     renderSummaryAndTrace(data.run);
     renderOverview(data.overview);
-    showToast("Pengecekan selesai. Cek kartu persetujuan di kolom kanan.");
+    showToast(
+      currentLang === "en"
+        ? "Check complete. Review approval cards on the right."
+        : "Pengecekan selesai. Cek kartu persetujuan di kolom kanan."
+    );
   } finally {
     runBtn.disabled = false;
-    runBtn.textContent = "Jalankan Asisten";
+    runBtn.textContent = ut("runBtn");
   }
 }
 
@@ -703,12 +1126,16 @@ if (voiceBtn) {
       return;
     }
     const rec = new SpeechRec();
-    rec.lang = "id-ID";
+    rec.lang = currentLang === "en" ? "en-US" : "id-ID";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     activeRec = rec;
     voiceBtn.classList.add("listening");
-    showToast("Mendengarkan suara (Bahasa Indonesia)... silakan ucapkan perintah.");
+    showToast(
+      currentLang === "en"
+        ? "Listening (English)... please speak your command."
+        : "Mendengarkan suara (Bahasa Indonesia)... silakan ucapkan perintah."
+    );
     rec.onresult = (ev) => {
       const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
       if (transcript) {
@@ -977,12 +1404,47 @@ themeBtn.addEventListener("click", () => {
   const cur = document.documentElement.getAttribute("data-theme") || "light";
   const next = cur === "light" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", next);
-  themeBtn.textContent = next === "dark" ? "Mode Terang" : "Mode Gelap";
+  themeBtn.textContent = next === "dark" ? ut("themeLight") : ut("themeDark");
 });
 
+if (simpleModeBtn) {
+  simpleModeBtn.addEventListener("click", () => {
+    simpleMode = !simpleMode;
+    localStorage.setItem("niaga_simple", simpleMode ? "true" : "false");
+    applyUiLanguageAndMode();
+    if (simpleMode) loadAnalytics("weekly");
+    showToast(
+      simpleMode
+        ? currentLang === "en"
+          ? "Simple Mode ON — large text, clean financials & simple AI wording."
+          : "Mode Simpel AKTIF — teks besar, keuangan ringkas, & bahasa super mudah."
+        : currentLang === "en"
+          ? "Switched back to Full Dashboard."
+          : "Kembali ke tampilan lengkap."
+    );
+  });
+}
+
+if (speakBtn) {
+  speakBtn.addEventListener("click", () => {
+    speakText(agentSummary.textContent);
+  });
+}
+
+document.querySelectorAll(".lang-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    stopSpeaking();
+    currentLang = btn.dataset.lang === "en" ? "en" : "id";
+    localStorage.setItem("niaga_lang", currentLang);
+    applyUiLanguageAndMode();
+  });
+});
+
+applyUiLanguageAndMode();
 fetch("/api/overview")
   .then((r) => r.json())
   .then((d) => {
     renderOverview(d);
     syncManualAmount();
+    if (simpleMode) loadAnalytics("weekly");
   });

@@ -156,25 +156,45 @@ async def _plan_with_gemini_tools(instruction: str) -> tuple[list[str] | None, s
         return None, ""
 
 
-async def _summarize_with_gemini(instruction: str, trace: list[dict[str, Any]]) -> str | None:
+async def _summarize_with_gemini(
+    instruction: str,
+    trace: list[dict[str, Any]],
+    lang: str = "id",
+    simple_mode: bool = False,
+) -> str | None:
     api_key = _get_gemini_key()
     if not api_key:
         return None
     tool_names = [t.get("tool") for t in trace]
     is_qa_only = bool(tool_names) and all(t == "query_store_data" for t in tool_names)
+    is_en = lang.lower() == "en"
+
+    if simple_mode:
+        style_rule = (
+            "Gunakan bahasa yang SANGAT SEDERHANA, hangat, dan pendek (2-3 kalimat saja) seperti berbicara kepada orang tua atau anak kecil. "
+            "DILARANG memakai istilah rumit (jangan sebut MDR, HPP, SKU, rekonsiliasi, atau anomaly — pakai 'uang masuk', 'modal', 'untung bersih', 'pesanan mencurigakan', 'stok gudang')."
+            if not is_en
+            else "Use VERY SIMPLE, warm, short sentences (2-3 sentences max) suitable for senior shop owners or beginners. "
+            "NEVER use technical jargon (no MDR, COGS, SKU, or reconciliation — use 'money received', 'profit', 'suspicious orders', 'reserve stock')."
+        )
+    else:
+        style_rule = (
+            "Gunakan 2-3 kalimat bahasa Indonesia sehari-hari yang jelas dan konkret."
+            if not is_en
+            else "Respond in 2-3 clear, natural, everyday English sentences with concrete numbers."
+        )
+
     if is_qa_only:
         prompt = (
-            "Kamu adalah NiagaAgent, asisten AI ramah untuk pemilik UMKM 'Kopi & Roti Senja'. "
-            "Jawab pertanyaan pemilik toko di bawah ini secara langsung, natural, dan konkret (2-4 kalimat bahasa Indonesia sehari-hari) "
-            "hanya berdasarkan data asli toko yang tersedia di Hasil Tool (omzet hari ini, 7 hari, 30 hari, margin produk, stok, fraud, pajak PPh Final UMKM 0,5%). "
-            "Jika pertanyaan adalah konsultasi bisnis (misal ide promo, strategi penjualan, pajak), berikan saran praktis berdasarkan angka di data toko. "
-            "Jika pertanyaan sama sekali di luar urusan bisnis/toko, jawab singkat dengan sopan dan arahkan kembali ke fitur pembukuan, stok, laporan, atau cek fraud toko.\n"
-            f"Pertanyaan pemilik: {instruction}\nData toko (Hasil Tool): {json.dumps(trace, ensure_ascii=False)}"
+            f"Kamu adalah NiagaAgent, asisten ramah untuk pemilik toko 'Kopi & Roti Senja'. {style_rule} "
+            "Jawab pertanyaan pemilik toko di bawah ini secara langsung berdasarkan Data Toko (omzet hari ini, 7/30 hari, untung, stok toko + stok cadangan gudang, fraud, pajak UMKM 0,5%). "
+            "Jika pertanyaan di luar urusan toko/bisnis, jawab sopan singkat dan arahkan kembali ke urusan toko.\n"
+            f"Pertanyaan pemilik: {instruction}\nData toko: {json.dumps(trace, ensure_ascii=False)}"
         )
     else:
         prompt = (
-            "Ringkas hasil kerja asisten UMKM ini dalam 2-3 kalimat bahasa Indonesia sehari-hari yang sangat jelas untuk pemilik warung awam. "
-            "Sebutkan angka konkret pesanan aman, transaksi mencurigakan, stok kritis, dan ingatkan untuk cek kolom Persetujuan Pemilik di kanan jika ada kartu baru.\n"
+            f"Ringkas hasil kerja asisten UMKM ini. {style_rule} "
+            "Sebutkan angka konkret pesanan aman, pesanan mencurigakan, stok yang perlu dibeli (serta sebut jika ada barang yang masih aman karena stok cadangan gudang), dan ingatkan untuk cek kartu Persetujuan Pemilik.\n"
             f"Perintah: {instruction}\nHasil tool: {json.dumps(trace, ensure_ascii=False)}"
         )
     try:
@@ -269,10 +289,10 @@ async def extract_receipt_with_vision(image_b64: str, mime_type: str, filename: 
     }
 
 
-async def run_agent_workflow(instruction: str) -> dict[str, Any]:
+async def run_agent_workflow(instruction: str, lang: str = "id", simple_mode: bool = False) -> dict[str, Any]:
     reason_map = {
         "audit_transactions": "Cocokkan klaim bayar pelanggan terhadap mutasi rekening/QRIS dan hitung Fraud Risk Score.",
-        "analyze_stock_and_margin": "Hitung stok produk kritis serta untung bersih setelah potongan MDR QRIS 0,7%.",
+        "analyze_stock_and_margin": "Hitung stok produk kritis (memperhitungkan stok cadangan gudang) serta untung bersih.",
         "draft_restock_po": "Susun draf belanja PO ke supplier dan ajukan ke Persetujuan Pemilik.",
         "prepare_daily_ledger": "Siapkan buku kas resmi harian untuk disahkan oleh pemilik usaha.",
         "query_store_data": "Ambil data langsung dari SQLite untuk menjawab pertanyaan pemilik toko.",
@@ -324,32 +344,68 @@ async def run_agent_workflow(instruction: str) -> dict[str, Any]:
             }
         )
 
-    gemini_sum = await _summarize_with_gemini(instruction, trace)
+    is_en = lang.lower() == "en"
+    gemini_sum = await _summarize_with_gemini(instruction, trace, lang=lang, simple_mode=simple_mode)
     if gemini_sum:
         summary = gemini_sum
     elif qa_res and not any((tx_res, stock_res, po_res, ledger_res)):
-        summary = qa_res["answer"]
+        if is_en:
+            top = qa_res.get("top_margin_product") or {}
+            summary = (
+                f"Today's verified sales are Rp{qa_res['verified_revenue_idr']:,} with Rp{qa_res['held_fraud_idr']:,} in suspicious orders blocked. "
+                f"Top profit item is {top.get('name', 'Matcha Oat Latte')}."
+            )
+        else:
+            summary = qa_res["answer"]
     else:
         parts = []
         if tx_res:
-            parts.append(
-                f"Dari pengecekan hari ini, {tx_res['verified_count']} pesanan sudah cocok masuk rekening (Rp{tx_res['verified_total_idr']:,}), "
-                f"dan ada {tx_res['suspicious_count']} pesanan bermasalah senilai Rp{tx_res['suspicious_total_idr']:,} yang perlu kamu cek."
-            )
+            if is_en:
+                parts.append(
+                    f"Today, {tx_res['verified_count']} orders are safely paid (Rp{tx_res['verified_total_idr']:,}), "
+                    f"and {tx_res['suspicious_count']} suspicious orders (Rp{tx_res['suspicious_total_idr']:,}) need your check."
+                )
+            elif simple_mode:
+                parts.append(
+                    f"Hari ini ada {tx_res['verified_count']} pembeli yang uangnya sudah masuk (Rp{tx_res['verified_total_idr']:,}), "
+                    f"dan {tx_res['suspicious_count']} pesanan mencurigakan (Rp{tx_res['suspicious_total_idr']:,}) yang perlu Bapak/Ibu cek."
+                )
+            else:
+                parts.append(
+                    f"Dari pengecekan hari ini, {tx_res['verified_count']} pesanan sudah cocok masuk rekening (Rp{tx_res['verified_total_idr']:,}), "
+                    f"dan ada {tx_res['suspicious_count']} pesanan bermasalah senilai Rp{tx_res['suspicious_total_idr']:,} yang perlu kamu cek."
+                )
         if stock_res:
-            parts.append(
-                f"Ada {stock_res['low_stock_count']} barang yang stoknya menipis, dengan perkiraan untung bersih Rp{stock_res['net_profit_idr']:,} (sudah dipotong biaya QRIS Rp{stock_res['qris_mdr_fee_idr']:,})."
-            )
+            if is_en:
+                parts.append(
+                    f"{stock_res['low_stock_count']} items are low on stock (after checking warehouse reserve), with Rp{stock_res['net_profit_idr']:,} net profit."
+                )
+            elif simple_mode:
+                parts.append(
+                    f"Untung bersih sementara Rp{stock_res['net_profit_idr']:,}, dan ada {stock_res['low_stock_count']} barang yang stoknya mau habis."
+                )
+            else:
+                parts.append(
+                    f"Ada {stock_res['low_stock_count']} barang yang stoknya menipis (sudah memperhitungkan stok cadangan gudang), dengan perkiraan untung bersih Rp{stock_res['net_profit_idr']:,}."
+                )
         if po_res and po_res.get("po_created"):
             parts.append(
-                f"Daftar belanja restock (Rp{po_res['total_cost_idr']:,}) dan rekap buku kas sudah disiapkan di kolom kanan — silakan klik untuk cek detail lalu Setujui atau Tolak."
+                "Please review and tap Approve or Reject on the right panel."
+                if is_en
+                else "Silakan cek kartu di sebelah kanan lalu klik Setujui atau Tahan."
             )
         elif ledger_res:
-            parts.append("Rekap buku kas harian sudah siap disahkan di kolom Persetujuan Pemilik.")
+            parts.append(
+                "Today's cashbook is ready for your approval on the right."
+                if is_en
+                else "Catatan kas hari ini siap disahkan di kolom kanan."
+            )
         summary = " ".join(parts)
 
     return {
         "instruction": instruction,
+        "lang": "en" if is_en else "id",
+        "simple_mode": simple_mode,
         "engine_mode": engine_mode,
         "steps_executed": len(trace),
         "trace": trace,

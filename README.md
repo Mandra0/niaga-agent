@@ -46,7 +46,10 @@ flowchart LR
 - **Manajemen Stok, Margin & Draf PO Supplier:** Rekomendasi belanja stok kritis (atau stok antisipasi saat aman) lengkap dengan **Surat PO PDF** dan pesan WhatsApp siap kirim ke supplier.
 - **Laporan & Grafik Penjualan (7 Hari & 30 Hari):** Grafik batang SVG Omzet vs Untung Bersih, produk terlaris, rasio QRIS vs Transfer & Beli di Tempat vs Online, serta **Estimasi Pajak UMKM (PPh Final 0,5% — PP 55/2022)** dengan indikator batas bebas pajak Rp500 juta/tahun.
 - **Skor Kesiapan Kredit / KUR (0–100) + Export Resmi:** Export **Buku Kas PDF**, **Surat PO PDF**, dan **CSV Excel**.
-- **Perintah Suara (Bahasa Indonesia `id-ID`) & Tanya Bebas AI:** Mendukung input suara browser (Web Speech API) serta konsultasi bisnis bebas berbasis data toko 30 hari.
+- **Perintah Suara (`id-ID` / `en-US`) & Suara Baca Lembut (`🔊 TTS`) + Bilingual `ID / EN`:** Mendukung input perintah suara dan pembacaan ringkasan suara ramah di kedua mode, serta tombol bahasa Indonesia/Inggris.
+- **Mode Simpel (Ramah Orang Tua / Gaptek):** 1 klik mengubah tampilan menjadi teks besar kontras tinggi dengan **visual keuangan ringkas (3 kartu + grafik 7 hari)**, kartu status stok gudang, dan bahasa AI tanpa istilah teknis.
+- **WA Bot Auto-Confirm (Timer 1 Menit Demo / 3 Menit Normal):** Bot otomatis mengirim konfirmasi ke pembeli pada pesanan bermasalah, mengirim pengingat ke-2, dan otomatis membatalkan pesanan jika waktu habis tanpa balasan (+ tombol `Chat WA Asli`).
+- **Stok Cadangan Gudang (`reserve_stock`):** Mencegah AI menyarankan belanja PO dobel ketika stok cadangan di gudang masih cukup untuk menghabiskan stok lama terlebih dahulu.
 
 ---
 

@@ -24,7 +24,7 @@ class TestNiagaAgentV1(unittest.TestCase):
         # 1. Run agent on full daily instruction
         res = self.client.post(
             "/api/agent/run",
-            json={"instruction": "Rekap harian, audit fraud QRIS/transfer, dan siapkan PO restock"},
+            json={"instruction": "Rekap harian: audit fraud QRIS/transfer, cek stok kritis, siapkan PO restock, dan susun buku kas"},
         )
         self.assertEqual(res.status_code, 200)
         body = res.json()
@@ -124,10 +124,27 @@ class TestNiagaAgentV1(unittest.TestCase):
         self.assertIn("tax_estimate", r_mo.json())
         self.assertGreater(r_mo.json()["tax_estimate"]["monthly_pph_idr"], 0)
 
-        # Free-form tax question grounded in 30-day data
-        r_tax_qa = self.client.post("/api/agent/run", json={"instruction": "Berapa estimasi pajak UMKM 0,5% dari omzet bulan ini?"})
+        # Free-form tax question grounded in 30-day data + bilingual & simple_mode flags
+        r_tax_qa = self.client.post(
+            "/api/agent/run",
+            json={"instruction": "What is our 0.5% MSME tax estimate for this month?", "lang": "en", "simple_mode": True},
+        )
         self.assertEqual(r_tax_qa.status_code, 200)
+        self.assertEqual(r_tax_qa.json()["run"]["lang"], "en")
+        self.assertTrue(r_tax_qa.json()["run"]["simple_mode"])
         self.assertTrue(len(r_tax_qa.json()["run"]["summary"]) > 20)
+
+        # Warehouse reserve stock prevents unnecessary PO ordering
+        r_res = self.client.patch("/api/products/MTC-02/reserve", json={"reserve_stock": 20})
+        self.assertEqual(r_res.status_code, 200)
+        self.assertEqual(r_res.json()["updated"]["reserve_stock"], 20)
+
+        # WA Bot Auto-Confirm timer start & timeout auto-cancel
+        r_bot_s = self.client.post("/api/orders/ORD-105/bot-start", json={"duration_minutes": 1})
+        self.assertEqual(r_bot_s.status_code, 200)
+        r_bot_c = self.client.post("/api/orders/ORD-105/bot-resolve", json={"action": "timeout_cancel"})
+        self.assertEqual(r_bot_c.status_code, 200)
+        self.assertEqual(r_bot_c.json()["outcome"]["status"], "cancelled_timeout")
 
 
 if __name__ == "__main__":

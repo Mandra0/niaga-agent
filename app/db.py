@@ -37,6 +37,7 @@ def init_db(seed_if_empty: bool = True) -> None:
                 sku TEXT UNIQUE NOT NULL,
                 name TEXT NOT NULL,
                 stock INTEGER NOT NULL,
+                reserve_stock INTEGER NOT NULL DEFAULT 0,
                 min_stock INTEGER NOT NULL,
                 cost_idr INTEGER NOT NULL,
                 price_idr INTEGER NOT NULL,
@@ -115,6 +116,13 @@ def init_db(seed_if_empty: bool = True) -> None:
             );
             """
         )
+        # Safe migration for existing SQLite databases missing reserve_stock
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(products)").fetchall()}
+        if "reserve_stock" not in cols:
+            conn.execute("ALTER TABLE products ADD COLUMN reserve_stock INTEGER NOT NULL DEFAULT 0")
+            conn.execute("UPDATE products SET reserve_stock = 12 WHERE sku = 'KSA-01'")
+            conn.execute("UPDATE products SET reserve_stock = 5 WHERE sku = 'RST-03'")
+            conn.execute("UPDATE products SET reserve_stock = 2 WHERE sku = 'BKP-06'")
 
     if seed_if_empty:
         with closing(_connect()) as conn:
@@ -141,12 +149,12 @@ def reset_demo_data() -> None:
 def seed_demo_data() -> None:
     """Seed realistic synthetic dataset for 'Kopi & Roti Senja' (Bandung micro-MSME)."""
     products = [
-        ("KSA-01", "Kopi Susu Gula Aren 250ml", 6, 15, 9500, 22000, "Roastery Dago"),
-        ("MTC-02", "Matcha Oat Latte", 4, 10, 12000, 26000, "Supplier Teh Lembang"),
-        ("RST-03", "Roti Srikaya Panggang", 18, 12, 7000, 16000, "Bakery Cihampelas"),
-        ("CRS-04", "Butter Croissant", 3, 12, 11000, 24000, "Bakery Cihampelas"),
-        ("UHT-05", "Susu UHT Barista 1L (Bahan)", 2, 8, 18500, 18500, "Agen Sembako Buah Batu"),
-        ("BKP-06", "Biji Kopi Houseblend 1kg", 5, 4, 145000, 145000, "Roastery Dago"),
+        ("KSA-01", "Kopi Susu Gula Aren 250ml", 6, 12, 15, 9500, 22000, "Roastery Dago"),
+        ("MTC-02", "Matcha Oat Latte", 4, 0, 10, 12000, 26000, "Supplier Teh Lembang"),
+        ("RST-03", "Roti Srikaya Panggang", 18, 5, 12, 7000, 16000, "Bakery Cihampelas"),
+        ("CRS-04", "Butter Croissant", 3, 0, 12, 11000, 24000, "Bakery Cihampelas"),
+        ("UHT-05", "Susu UHT Barista 1L (Bahan)", 2, 0, 8, 18500, 18500, "Agen Sembako Buah Batu"),
+        ("BKP-06", "Biji Kopi Houseblend 1kg", 5, 2, 4, 145000, 145000, "Roastery Dago"),
     ]
 
     orders = [
@@ -169,7 +177,7 @@ def seed_demo_data() -> None:
 
     with closing(_connect()) as conn, conn:
         conn.executemany(
-            "INSERT INTO products (sku, name, stock, min_stock, cost_idr, price_idr, supplier) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO products (sku, name, stock, reserve_stock, min_stock, cost_idr, price_idr, supplier) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             products,
         )
         conn.executemany(
@@ -290,6 +298,70 @@ def update_order_items(order_code: str, sku: str, qty: int) -> dict[str, Any]:
             raise KeyError(f"Pesanan {order_code} tidak ditemukan.")
     log_audit("Pemilik UMKM", "EDIT_ORDER_ITEM", f"Ubah barang pesanan {order_code} menjadi {sku} x {qty}.")
     return {"order_code": order_code, "items": items}
+
+
+def update_product_reserve_stock(sku: str, reserve_stock: int) -> dict[str, Any]:
+    val = max(0, int(reserve_stock))
+    with closing(_connect()) as conn, conn:
+        cur = conn.execute(
+            "UPDATE products SET reserve_stock = ? WHERE sku = ?",
+            (val, sku),
+        )
+        if cur.rowcount == 0:
+            raise KeyError(f"Produk {sku} tidak ditemukan.")
+        row = dict(conn.execute("SELECT * FROM products WHERE sku = ?", (sku,)).fetchone())
+    log_audit("Pemilik UMKM", "UPDATE_RESERVE_STOCK", f"Stok cadangan gudang {row['name']} ({sku}) diubah menjadi {val} pcs.")
+    return row
+
+
+def resolve_order_via_wa_bot(order_code: str, action: str) -> dict[str, Any]:
+    """Resolve a pending/suspicious order from WA Bot confirmation flow."""
+    if action not in ("buyer_verified", "timeout_cancel"):
+        raise ValueError("Action WA Bot harus 'buyer_verified' atau 'timeout_cancel'.")
+
+    with closing(_connect()) as conn, conn:
+        row = conn.execute("SELECT * FROM orders WHERE order_code = ?", (order_code,)).fetchone()
+        if not row:
+            raise KeyError(f"Pesanan {order_code} tidak ditemukan.")
+        order = dict(row)
+
+        if action == "buyer_verified":
+            mut = conn.execute(
+                "SELECT id FROM bank_mutations WHERE payment_ref = ? AND received_amount_idr = ?",
+                (order["payment_ref"], order["claimed_amount_idr"]),
+            ).fetchone()
+            if not mut:
+                conn.execute(
+                    "INSERT INTO bank_mutations (payment_ref, received_amount_idr, method, received_at) VALUES (?, ?, ?, ?)",
+                    (order["payment_ref"], order["claimed_amount_idr"], order["payment_method"], now_iso()),
+                )
+            conn.execute(
+                "UPDATE orders SET status = 'verified', flag_reason = '' WHERE order_code = ?",
+                (order_code,),
+            )
+            conn.execute(
+                "UPDATE approval_actions SET status = 'rejected', decided_note = 'Dikonfirmasi sah via WA Bot', decided_at = ? WHERE action_type = 'HOLD_SUSPICIOUS_ORDER' AND status = 'pending' AND title LIKE ?",
+                (now_iso(), f"%{order_code}%"),
+            )
+            effect = f"WA Bot: Pembeli {order['customer_name']} ({order_code}) membalas & melampirkan bukti sah — pesanan TERVERIFIKASI."
+            event = "WA_BOT_BUYER_VERIFIED"
+            new_status = "verified"
+        else:
+            reason = "Dibatalkan otomatis oleh WA Bot: pembeli tidak merespons konfirmasi hingga batas waktu habis."
+            conn.execute(
+                "UPDATE orders SET status = 'cancelled_timeout', flag_reason = ? WHERE order_code = ?",
+                (reason, order_code),
+            )
+            conn.execute(
+                "UPDATE approval_actions SET status = 'approved', decided_note = 'Auto-batal WA Bot (timeout tanpa balasan)', decided_at = ? WHERE action_type = 'HOLD_SUSPICIOUS_ORDER' AND status = 'pending' AND title LIKE ?",
+                (now_iso(), f"%{order_code}%"),
+            )
+            effect = f"WA Bot Timeout: {order_code} ({order['customer_name']}) tidak dibalas hingga batas waktu -> otomatis DIBATALKAN."
+            event = "WA_BOT_TIMEOUT_CANCEL"
+            new_status = "cancelled_timeout"
+
+    log_audit("WA Bot Auto-Confirm", event, effect)
+    return {"order_code": order_code, "status": new_status, "effect": effect}
 
 
 def get_approval(approval_id: int) -> dict[str, Any] | None:
@@ -515,8 +587,20 @@ def fetch_overview() -> dict[str, Any]:
         a["payload"] = json.loads(a["payload_json"])
 
     # Compute KPIs, Cashflow Projection & KUR Credit Readiness Score (0-100)
+    sku_map = {p["sku"]: p for p in products}
     verified_rev = sum(o["claimed_amount_idr"] for o in orders if o["status"] == "verified")
-    held_fraud_amt = sum(o["claimed_amount_idr"] for o in orders if o["status"] == "held_fraud")
+    today_cogs = 0
+    today_mdr = 0
+    for o in orders:
+        if o["status"] == "verified":
+            if o["payment_method"].upper() == "QRIS":
+                today_mdr += int(round(o["claimed_amount_idr"] * 0.007))
+            for it in o["items"]:
+                prod = sku_map.get(it["sku"])
+                if prod:
+                    today_cogs += prod["cost_idr"] * int(it["qty"])
+    today_net_profit = max(0, verified_rev - today_cogs - today_mdr)
+    held_fraud_amt = sum(o["claimed_amount_idr"] for o in orders if o["status"] in ("held_fraud", "cancelled_timeout"))
     approved_po_cost = sum(
         int(a["payload"].get("total_cost_idr", 0))
         for a in approvals
@@ -550,6 +634,7 @@ def fetch_overview() -> dict[str, Any]:
             "runway_days": runway_days,
             "runway_after_po_days": runway_after_po,
             "verified_revenue_idr": verified_rev,
+            "today_net_profit_idr": today_net_profit,
             "held_fraud_idr": held_fraud_amt,
             "kur_score": kur_score,
             "kur_tier": kur_tier,

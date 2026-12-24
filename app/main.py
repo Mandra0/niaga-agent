@@ -25,8 +25,10 @@ from app.db import (
     log_audit,
     now_iso,
     reset_demo_data,
+    resolve_order_via_wa_bot,
     set_setting,
     update_order_items,
+    update_product_reserve_stock,
 )
 from app.pdf_ledger import render_ledger_pdf, render_po_pdf
 from app.tools import decide_approval, tool_audit_transactions
@@ -45,6 +47,20 @@ app = FastAPI(title="NiagaAgent — Agentic UMKM Operations", version="1.0.0", l
 
 class AgentRunRequest(BaseModel):
     instruction: str = Field(..., min_length=3, max_length=400)
+    lang: str = Field(default="id", pattern="^(id|en)$")
+    simple_mode: bool = Field(default=False)
+
+
+class ReserveStockRequest(BaseModel):
+    reserve_stock: int = Field(..., ge=0, le=9999)
+
+
+class WaBotStartRequest(BaseModel):
+    duration_minutes: int = Field(default=1, ge=1, le=5)
+
+
+class WaBotResolveRequest(BaseModel):
+    action: str = Field(..., pattern="^(buyer_verified|timeout_cancel)$")
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -97,7 +113,7 @@ class WebhookSettingRequest(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "niaga-agent", "version": "1.0.0"}
+    return {"status": "ok", "service": "niaga-agent", "version": "2.0.0"}
 
 
 @app.get("/api/overview")
@@ -113,7 +129,7 @@ def analytics(period: str = "weekly"):
 
 @app.post("/api/agent/run")
 async def agent_run(req: AgentRunRequest):
-    result = await run_agent_workflow(req.instruction)
+    result = await run_agent_workflow(req.instruction, lang=req.lang, simple_mode=req.simple_mode)
     return {"run": result, "overview": fetch_overview()}
 
 
@@ -212,6 +228,36 @@ def patch_order_items(order_code: str, req: OrderItemEditRequest):
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"updated": updated, "overview": fetch_overview()}
+
+
+@app.patch("/api/products/{sku}/reserve")
+def patch_product_reserve(sku: str, req: ReserveStockRequest):
+    try:
+        updated = update_product_reserve_stock(sku, req.reserve_stock)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"updated": updated, "overview": fetch_overview()}
+
+
+@app.post("/api/orders/{order_code}/bot-start")
+def wa_bot_start(order_code: str, req: WaBotStartRequest):
+    log_audit(
+        "WA Bot Auto-Confirm",
+        "WA_BOT_SENT",
+        f"Bot mengirim pesan konfirmasi otomatis ke pembeli {order_code} (batas waktu {req.duration_minutes} menit).",
+    )
+    return {"order_code": order_code, "duration_minutes": req.duration_minutes, "started_at": now_iso(), "overview": fetch_overview()}
+
+
+@app.post("/api/orders/{order_code}/bot-resolve")
+def wa_bot_resolve(order_code: str, req: WaBotResolveRequest):
+    try:
+        outcome = resolve_order_via_wa_bot(order_code, req.action)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"outcome": outcome, "overview": fetch_overview()}
 
 
 @app.post("/api/demo/simulate-fraud")

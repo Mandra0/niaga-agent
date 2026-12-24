@@ -223,19 +223,35 @@ def tool_analyze_stock_and_margin() -> dict[str, Any]:
 
     sku_map = {p["sku"]: p for p in products}
     low_stock = []
+    covered_by_reserve = []
     for p in products:
-        if p["stock"] < p["min_stock"]:
-            deficit = (p["min_stock"] * 2) - p["stock"]
+        reserve = int(p.get("reserve_stock", 0) or 0)
+        effective_stock = int(p["stock"]) + reserve
+        if effective_stock < p["min_stock"]:
+            deficit = max(1, (p["min_stock"] * 2) - effective_stock)
             low_stock.append(
                 {
                     "sku": p["sku"],
                     "name": p["name"],
                     "stock": p["stock"],
+                    "reserve_stock": reserve,
+                    "effective_stock": effective_stock,
                     "min_stock": p["min_stock"],
                     "suggested_qty": deficit,
                     "unit_cost_idr": p["cost_idr"],
                     "est_cost_idr": deficit * p["cost_idr"],
                     "supplier": p["supplier"],
+                }
+            )
+        elif p["stock"] < p["min_stock"] and reserve > 0:
+            covered_by_reserve.append(
+                {
+                    "sku": p["sku"],
+                    "name": p["name"],
+                    "stock": p["stock"],
+                    "reserve_stock": reserve,
+                    "effective_stock": effective_stock,
+                    "min_stock": p["min_stock"],
                 }
             )
 
@@ -252,14 +268,21 @@ def tool_analyze_stock_and_margin() -> dict[str, Any]:
                 cogs += prod["cost_idr"] * int(item["qty"])
 
     net_profit = revenue - cogs - mdr
+    reserve_note = (
+        f"; {len(covered_by_reserve)} SKU aman dari stok cadangan gudang"
+        if covered_by_reserve
+        else ""
+    )
     log_audit(
         "NiagaAgent",
         "TOOL_ANALYZE_STOCK_MARGIN",
-        f"Ditemukan {len(low_stock)} SKU kritis; untung bersih terverifikasi Rp{net_profit:,}.",
+        f"Ditemukan {len(low_stock)} SKU kritis{reserve_note}; untung bersih terverifikasi Rp{net_profit:,}.",
     )
     return {
         "low_stock_count": len(low_stock),
         "low_stock_items": low_stock,
+        "covered_by_reserve_count": len(covered_by_reserve),
+        "covered_by_reserve": covered_by_reserve,
         "verified_revenue_idr": revenue,
         "estimated_cogs_idr": cogs,
         "qris_mdr_fee_idr": mdr,
@@ -274,9 +297,9 @@ def tool_draft_restock_po(stock_analysis: dict[str, Any] | None = None) -> dict[
     is_preventive = False
 
     if not items:
-        # Even when all stock is above min_stock, propose preventive restock for the 2 lowest-buffer products
+        # Even when all stock + reserve is above min_stock, propose preventive restock for the 2 lowest-buffer products
         with closing(_connect()) as conn:
-            prods = [dict(r) for r in conn.execute("SELECT * FROM products ORDER BY (CAST(stock AS FLOAT) / MAX(1, min_stock)) ASC LIMIT 2").fetchall()]
+            prods = [dict(r) for r in conn.execute("SELECT * FROM products ORDER BY (CAST(stock + reserve_stock AS FLOAT) / MAX(1, min_stock)) ASC LIMIT 2").fetchall()]
         is_preventive = True
         for p in prods:
             qty = max(5, p["min_stock"] // 2)

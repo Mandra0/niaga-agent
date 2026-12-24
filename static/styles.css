@@ -1362,3 +1362,267 @@ body {
   color: var(--ink);
   font-family: var(--font-mono);
 }
+
+/* Bilingual Switch */
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface-alt);
+}
+
+.lang-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+
+.lang-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Gentle TTS Speak Button */
+.summary-head-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-speak {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.btn-speak:hover,
+.btn-speak.speaking {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Reserve Stock Controls */
+.reserve-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reserve-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reserve-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* WA Bot Auto-Confirm Box */
+.wabot-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.wabot-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.wabot-select {
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  padding: 0 8px;
+}
+
+.wabot-timer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wabot-clock {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.wabot-bubbles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.wabot-bubble {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-left: 3px solid var(--accent);
+}
+
+.wabot-bubble.reminder {
+  background: var(--warn-bg);
+  border-left-color: var(--warn);
+}
+
+/* Mode Simpel (Elderly / Gaptek Friendly Mode) */
+.simple-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.simple-fin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.simple-stat {
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  border-radius: 11px;
+  padding: 14px 16px;
+}
+
+.simple-stat span {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-sec);
+}
+
+.simple-stat strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 24px;
+  color: var(--ink);
+}
+
+.simple-stat-accent strong {
+  color: var(--accent);
+}
+
+.simple-chart-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-x: auto;
+}
+
+.simple-stock-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.simple-stock-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+}
+
+.simple-stock-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.simple-stock-meta {
+  font-size: 13px;
+  color: var(--ink-sec);
+  margin-top: 3px;
+}
+
+html[data-simple="true"] .hide-in-simple {
+  display: none !important;
+}
+
+html[data-simple="true"] body {
+  font-size: 16.5px;
+}
+
+html[data-simple="true"] .agent-summary-large {
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+html[data-simple="true"] .btn-primary,
+html[data-simple="true"] .btn-approve,
+html[data-simple="true"] .btn-danger-solid,
+html[data-simple="true"] .btn-reject,
+html[data-simple="true"] .btn-speak {
+  min-height: 46px;
+  font-size: 15px;
+  padding: 10px 16px;
+}
+
+html[data-simple="true"] .reserve-btn {
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+}
+
+html[data-simple="true"] #simple-mode-btn {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .simple-fin-grid {
+    grid-template-columns: 1fr;
+  }
+}

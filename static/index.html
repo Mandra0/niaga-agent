@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=16" />
+  <link rel="stylesheet" href="/static/styles.css?v=17" />
 </head>
 <body>
   <div class="app-frame">
@@ -25,13 +25,18 @@
           <span id="merchant-name" class="merchant-tag">Kopi &amp; Roti Senja</span>
         </div>
         <div class="topbar-actions">
+          <div class="lang-switch" role="group" aria-label="Bahasa / Language">
+            <button type="button" class="lang-btn active" data-lang="id">ID</button>
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+          </div>
+          <button id="simple-mode-btn" type="button" class="btn-secondary">Mode Simpel</button>
           <button id="toggle-tools-btn" type="button" class="btn-secondary">+ Input / Scan Struk</button>
-          <button id="sim-qris-btn" type="button" class="btn-secondary">Simulasi QRIS Masuk</button>
-          <button id="sim-fraud-btn" type="button" class="btn-secondary btn-danger-outline">Simulasi Fraud Live</button>
+          <button id="sim-qris-btn" type="button" class="btn-secondary hide-in-simple">Simulasi QRIS Masuk</button>
+          <button id="sim-fraud-btn" type="button" class="btn-secondary btn-danger-outline hide-in-simple">Simulasi Fraud Live</button>
           <button id="theme-btn" type="button" class="btn-secondary">Mode Gelap</button>
-          <a href="/api/ledger/csv" class="btn-secondary" download>CSV Excel</a>
-          <a href="/api/ledger/pdf" class="btn-secondary" download>Buku Kas PDF</a>
-          <button id="reset-btn" type="button" class="btn-secondary">Reset Demo</button>
+          <a href="/api/ledger/csv" class="btn-secondary hide-in-simple" download>CSV Excel</a>
+          <a href="/api/ledger/pdf" class="btn-secondary hide-in-simple" download>Buku Kas PDF</a>
+          <button id="reset-btn" type="button" class="btn-secondary hide-in-simple">Reset Demo</button>
         </div>
       </div>
     </header>
@@ -127,8 +132,8 @@
         <div id="toast" class="toast" role="status" hidden></div>
       </section>
 
-      <!-- Compact KPI & KUR Credit Readiness Strip -->
-      <section class="kpi-strip" aria-label="Ringkasan Kesehatan Usaha">
+      <!-- Compact KPI & KUR Credit Readiness Strip (Normal Mode) -->
+      <section class="kpi-strip hide-in-simple" aria-label="Ringkasan Kesehatan Usaha">
         <div class="kpi-box kpi-teal">
           <div class="kpi-top">
             <span class="kpi-label">Saldo Kas Usaha</span>
@@ -176,11 +181,14 @@
         <section class="main-col">
           <div id="summary-panel" class="panel summary-panel" hidden>
             <div class="panel-head">
-              <h2>Ringkasan Asisten Hari Ini</h2>
-              <button id="toggle-tech-btn" type="button" class="btn-ghost">Lihat Log Teknis Agen (untuk Juri)</button>
+              <h2 id="summary-heading">Ringkasan Asisten Hari Ini</h2>
+              <div class="summary-head-btns">
+                <button id="speak-btn" type="button" class="btn-speak" title="Bacakan ringkasan dengan suara lembut">🔊 Dengarkan</button>
+                <button id="toggle-tech-btn" type="button" class="btn-ghost hide-in-simple">Lihat Log Teknis Agen (untuk Juri)</button>
+              </div>
             </div>
             <p id="agent-summary" class="agent-summary-large"></p>
-            <div id="tech-trace-box" class="tech-trace-box" hidden>
+            <div id="tech-trace-box" class="tech-trace-box hide-in-simple" hidden>
               <div class="tech-meta">
                 <span>Engine: <strong id="engine-badge">—</strong></span>
               </div>
@@ -188,7 +196,39 @@
             </div>
           </div>
 
-          <div class="panel data-panel">
+          <!-- Simple Mode (Elderly / Friendly Visual Financial + Stock Overview) -->
+          <div id="simple-hub" class="simple-hub" hidden>
+            <div class="panel">
+              <div class="panel-head">
+                <h2 id="simple-fin-title">Keuangan Toko Hari Ini &amp; 7 Hari Terakhir</h2>
+              </div>
+              <div class="simple-fin-grid">
+                <div class="simple-stat">
+                  <span id="sf-lbl-in">Uang Masuk Hari Ini</span>
+                  <strong id="sf-val-in" class="num">Rp0</strong>
+                </div>
+                <div class="simple-stat simple-stat-accent">
+                  <span id="sf-lbl-profit">Untung Bersih Hari Ini</span>
+                  <strong id="sf-val-profit" class="num">Rp0</strong>
+                </div>
+                <div class="simple-stat">
+                  <span id="sf-lbl-cash">Uang Aman di Kas</span>
+                  <strong id="sf-val-cash" class="num">Rp0</strong>
+                </div>
+              </div>
+              <div id="simple-chart-box" class="simple-chart-box"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 id="simple-stock-title">Status Stok Toko &amp; Cadangan Gudang</h2>
+              </div>
+              <p id="simple-stock-sub" class="gate-desc" style="margin-bottom:10px">Tekan tombol + atau - bila Bapak/Ibu punya stok cadangan di gudang agar asisten tidak menyuruh beli barang dobel.</p>
+              <div id="simple-stock-list" class="simple-stock-list"></div>
+            </div>
+          </div>
+
+          <div class="panel data-panel hide-in-simple">
             <div class="tabs-bar" role="tablist">
               <button type="button" class="tab-btn active" data-tab="orders">Pesanan &amp; Cek Bayar (<span id="cnt-orders">0</span>)</button>
               <button type="button" class="tab-btn" data-tab="analytics">Laporan &amp; Grafik</button>
@@ -215,6 +255,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=16"></script>
+  <script src="/static/app.js?v=17"></script>
 </body>
 </html>
